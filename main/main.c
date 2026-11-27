@@ -81,6 +81,7 @@
 #include "telegram_commands.h"
 #if CONFIG_TSR_DDNS
 #include "ddns.h"
+#include "mesh_relay.h"
 #endif
 #include "tailnet_names.h"
 #include "settings_snapshot.h"
@@ -1562,6 +1563,7 @@ void app_main(void)
      * once we know the STA's bind IP. */
     portmap_init();
     tailnet_forward_init();
+    mesh_relay_init();        /* multicast relay between gateways: off by default, no task */
 
     /* MAC denylist — the AP_STACONNECTED handler consults this cache
      * (lock-free) to decide whether to deauth the freshly-associated

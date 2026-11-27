@@ -114,6 +114,7 @@ idf_component_register(SRCS "main.c" ${_tsr_optional}
                             "portmap.c"
                             "forwarding_config.c"
                             "tailnet_forward.c"
+                            "mesh_relay.c"
                             "tailnet_input.c"
                             "perf_hooks.c"
                             "fast_chksum.c"

@@ -18,6 +18,7 @@
 #include "notify_channels.h"
 #if CONFIG_TSR_DDNS
 #include "ddns.h"
+#include "mesh_relay.h"
 #endif
 #include "throughput.h"
 #include "service_evidence.h"
@@ -314,5 +315,6 @@ esp_err_t homelab_ops_register_http(httpd_handle_t server) {
     if(err==ESP_OK)err=ddns_register_http(server);
 #endif
     if(err==ESP_OK)err=throughput_register_http(server);
+    if(err==ESP_OK)err=mesh_relay_register_http(server);
     return err==ESP_OK?layout_migration_register_http(server):err;
 }

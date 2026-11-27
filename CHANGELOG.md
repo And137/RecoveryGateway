@@ -6,6 +6,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added (And137 fork, not upstream)
+
+- Multicast relay between gateways (2026-11-27, And137): carries UDP multicast
+  groups such as Meshtastic's `224.0.0.69:4403` and `239.0.0.69:4403` through
+  the Tailnet, bridges groups that share a port, off by default. Network →
+  Internet → Multicast relay, `/api/mesh-relay`. See
+  [docs/MULTICAST-RELAY.md](docs/MULTICAST-RELAY.md).
+
 ## [3.1.0] - 2026-11-21
 
 ### Changed

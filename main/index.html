@@ -2971,6 +2971,36 @@
           <div class="form-footer-actions"><button class="btn btn-ghost btn-md" id="ddns-update" type="button">Update now</button><button class="btn btn-primary btn-md" id="ddns-save" type="button" disabled>Save</button></div>
         </div>
       </div>
+
+      <!-- ===== Multicast relay between gateways ===== -->
+      <div class="card mt-4" id="mrelay-card">
+        <div class="card-header"><div class="card-header-left"><span class="card-title">Multicast relay</span></div><span class="badge badge-neutral" id="mrelay-badge">Off</span></div>
+        <div class="card-body">
+          <p class="form-hint">Carries UDP multicast groups between gateways through the Tailnet, for example Meshtastic's <code>224.0.0.69:4403</code> and <code>239.0.0.69:4403</code>, so devices on both sides hear each other. Groups are joined on one local interface; each datagram goes by unicast to every peer gateway, which sends it to the same group on its own side. Set it up the same way on every gateway, each listing all the others. The Tailnet policy must allow UDP on the tunnel port between them. Off by default; while off nothing runs.</p>
+          <div class="check-group"><label><input type="checkbox" id="mrelay-enabled"> Relay multicast between gateways</label></div>
+          <div class="grid grid-cols-2">
+            <div class="form-group"><label class="form-label" for="mrelay-iface">Local interface</label>
+              <select class="input" id="mrelay-iface"><option value="uplink">Uplink (the network this gateway joins)</option><option value="ap">Gateway Wi-Fi (AP)</option></select>
+              <span class="form-hint">Where the devices are. Only one: listening on both would relay the gateway's own networks to each other.</span></div>
+            <div class="form-group"><label class="form-label" for="mrelay-peers">Peer gateways</label><input class="input mono" id="mrelay-peers" placeholder="100.64.0.2, 100.64.0.3" autocomplete="off">
+              <span class="form-hint">Tailnet IPv4 addresses of the other gateways, up to 4.</span></div>
+            <div class="form-group"><label class="form-label" for="mrelay-groups">Groups</label><input class="input mono" id="mrelay-groups" placeholder="224.0.0.69:4403, 239.0.0.69:4403" autocomplete="off">
+              <span class="form-hint">Multicast address and port, up to 4, comma-separated. Groups on the same port are bridged to each other. Meshtastic: <code>224.0.0.69:4403, 239.0.0.69:4403</code> (older and stock firmware use 224, current FW+ 239).</span></div>
+            <div class="form-group"><label class="form-label" for="mrelay-port">Tunnel port</label><input class="input mono" id="mrelay-port" type="number" min="1" max="65535" placeholder="4430">
+              <span class="form-hint">UDP port the gateways use between themselves; the same on all of them.</span></div>
+          </div>
+          <div class="check-group"><label><input type="checkbox" id="mrelay-bridge"> Bridge groups on the same port</label></div>
+          <span class="form-hint">On: a datagram heard here is also sent to the other groups of its port on this side, so older and current Meshtastic nodes on the same network hear each other. Off: it goes only to the peer gateways. Datagrams from peers always go to every group of their port.</span>
+          <div class="stat-row"><span class="stat-label">Sent to peers</span><span class="stat-value mono" id="mrelay-out">—</span></div>
+          <div class="stat-row"><span class="stat-label">Received from peers</span><span class="stat-value mono" id="mrelay-in">—</span></div>
+          <div class="stat-row"><span class="stat-label">Dropped</span><span class="stat-value mono" id="mrelay-drop">—</span></div>
+          <p class="form-hint" id="mrelay-status" role="status">Loading…</p>
+        </div>
+        <div class="form-footer">
+          <span class="form-footer-hint">The LAN sees the gateway as the sender of relayed datagrams.</span>
+          <div class="form-footer-actions"><button class="btn btn-primary btn-md" id="mrelay-save" type="button" disabled>Save</button></div>
+        </div>
+      </div>
       </div>
 
       <div class="subpage" data-sub="wifi" role="tabpanel" aria-label="Gateway Wi-Fi">
@@ -6326,7 +6356,7 @@
 
     function loadPageState(page) {
       if (page === 'status') { fetchStatus(); loadServiceGatewaySummary(); histUi.loadTrends(); statusExtras.load(); }
-      if (page === 'network') { loadNetwork(); loadServiceLeases(); loadEthernet(); loadCellular(); loadServiceWatch(); ddnsUi.load(); }
+      if (page === 'network') { loadNetwork(); loadServiceLeases(); loadEthernet(); loadCellular(); loadServiceWatch(); ddnsUi.load(); mrelayUi.load(); }
       if (page === 'tailscale') { loadTailscale(); loadTailnetNames(); }
       if (page === 'firewall') loadFirewall();
       if (page === 'automation') { loadWol(); loadMqtt(); loadNtfy(); ntUi.load(); }
@@ -7859,6 +7889,47 @@
       el('ddns-update').addEventListener('click', async function () {
         try { await post(true); await load(); }
         catch (e) { el('ddns-status').textContent = 'Not updated: ' + e.message; }
+      });
+      return {load: load};
+    })();
+    /* Multicast relay between gateways. */
+    var mrelayUi = (function () {
+      function el(id) { return document.getElementById(id); }
+      var poll = null;
+      function ago(s) { return s < 0 ? 'never' : s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
+      function load() {
+        clearTimeout(poll);
+        return apiFetch('/api/mesh-relay', {cache: 'no-store'}).then(function (r) {
+          if (r.status === 404) return null; if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
+        }).then(function (d) {
+          if (!d) { el('mrelay-card').hidden = true; if (window.subnav) subnav.refresh(); return; }
+          if (el('mrelay-save').disabled) {
+            el('mrelay-enabled').checked = d.enabled; el('mrelay-iface').value = d.interface; el('mrelay-bridge').checked = d.bridge_groups !== false;
+            el('mrelay-peers').value = d.peers; el('mrelay-groups').value = d.groups; el('mrelay-port').value = d.tunnel_port;
+          }
+          var relaying = d.enabled && /^Relaying/.test(d.status), b = el('mrelay-badge');
+          b.textContent = !d.enabled ? 'Off' : relaying ? 'Relaying' : 'Waiting';
+          b.className = 'badge ' + (!d.enabled ? 'badge-neutral' : relaying ? 'badge-success' : 'badge-warning');
+          el('mrelay-out').textContent = d.to_peers + ' · last ' + ago(d.last_local_ago_s);
+          el('mrelay-in').textContent = d.from_peers + ' · last ' + ago(d.last_peer_ago_s);
+          el('mrelay-drop').textContent = 'duplicate ' + d.dropped_duplicate + ', unknown peer ' + d.dropped_unknown_peer +
+            ', unknown group ' + d.dropped_unknown_group + ', other source ' + d.dropped_source + ', send errors ' + d.send_errors;
+          el('mrelay-status').textContent = d.enabled ? d.status + '.' : 'Off.';
+          if (d.enabled && onPage('network')) poll = setTimeout(load, 5000);
+        }).catch(function (e) { el('mrelay-status').textContent = 'Unavailable: ' + e.message; });
+      }
+      ['mrelay-enabled', 'mrelay-iface', 'mrelay-bridge'].forEach(function (id) { el(id).addEventListener('change', function () { el('mrelay-save').disabled = false; }); });
+      ['mrelay-peers', 'mrelay-groups', 'mrelay-port'].forEach(function (id) { el(id).addEventListener('input', function () { el('mrelay-save').disabled = false; }); });
+      el('mrelay-save').addEventListener('click', async function () {
+        var btn = this; btn.disabled = true;
+        var body = {enabled: el('mrelay-enabled').checked, interface: el('mrelay-iface').value, peers: el('mrelay-peers').value.trim(),
+                    groups: el('mrelay-groups').value.trim(), tunnel_port: Number(el('mrelay-port').value), bridge_groups: el('mrelay-bridge').checked};
+        try {
+          var r = await apiFetch('/api/mesh-relay', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
+          showToast('success', 'Multicast relay saved', '', 3000); setTimeout(load, 1500);
+        } catch (e) { el('mrelay-status').textContent = 'Not saved: ' + e.message; btn.disabled = false; }
       });
       return {load: load};
     })();
