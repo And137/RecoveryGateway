@@ -192,10 +192,21 @@ copy one gateway's identity to another.
 
 If the port does not appear, hold BOOT while plugging in the USB cable.
 
-**Upstream updates.** The firmware reports version 3.1.0, and its online
-update check looks at the upstream releases. Installing an upstream release
-from System → Firmware replaces this build and removes the relay. Its saved
-settings stay in NVS and come back if this build is installed again.
+**Updates.** From `3.1.0-mr2` the firmware reports a fork version
+(`<upstream>-mr<N>`, for example `3.1.0-mr2`) and its online update check
+(System → Firmware) looks at this fork's releases first, so *Check* and
+*Install* offer only builds with the relay. The upstream releases are asked
+only if this fork's repository does not exist (HTTP 404). Automatic checks
+and installs stay off unless you turn them on.
+
+`3.1.0-mr1` still reports `3.1.0` and checks the upstream releases: install
+`mr2` once by hand (web upload or USB); from then on updates come from the
+fork. An upstream image installed by hand replaces this build and removes the
+relay; its saved settings stay in NVS and come back with a fork build.
+
+Fork release tags must be `v<upstream>-mr<N>` (optionally `-beta.N` and so on
+as a GitHub pre-release) with a `firmware.bin` asset. `-mr<N>` sorts above the
+same upstream version and below the next one.
 
 ## Limits
 
@@ -216,7 +227,8 @@ settings stay in NVS and come back if this build is installed again.
   format and duplicate window. Run it with `python tools/test_mesh_relay.py`
   (needs gcc).
 
-Build: `platformio run -e esp32-s3`, as for upstream.
+Build: `platformio run -e esp32-s3`, as for upstream. Version: `PROJECT_VER` in
+`CMakeLists.txt`. Update source: `main/ota_validation.h` (`OTA_REPO_FORK`).
 
 ---
 
@@ -243,3 +255,7 @@ W węzłach włącz Wi-Fi i **UDP broadcast**.
 - **Z zachowaniem ustawień:** w panelu System → Firmware → Manual upload
   wskaż `firmware.bin`, albo użyj esptool z 4 plikami (polecenie wyżej).
 - **Nowa płytka:** `erase-flash`, potem `factory-8MB.bin` pod 0x0.
+- **Aktualizacje:** od `3.1.0-mr2` System → Firmware sprawdza wydania tego
+  forka, więc proponuje tylko wersje z przekaźnikiem. Automatyczne
+  aktualizacje są domyślnie wyłączone. Wersję `mr1` trzeba raz zaktualizować
+  ręcznie.

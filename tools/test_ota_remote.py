@@ -185,8 +185,19 @@ int main(void) {
     /* Rename bridge: the three fixed release paths (RecoveryGateway, the current
      * and the previous name, compared without case like GitHub), nothing that
      * merely shares a prefix. */
-    assert(!strcmp(OTA_REPO_NEXT,"Mattboxx/RecoveryGateway"));
-    assert(!strcmp(ota_repo(0),OTA_REPO_NEXT)&&!strcmp(ota_repo(1),OTA_REPO_CURRENT)&&!strcmp(ota_repo(2),OTA_REPO_PREVIOUS)&&!ota_repo(3));
+    assert(!strcmp(OTA_REPO_FORK,"And137/RecoveryGateway")&&!strcmp(OTA_REPO_NEXT,"Mattboxx/RecoveryGateway"));
+    assert(!strcmp(ota_repo(0),OTA_REPO_FORK)&&!strcmp(ota_repo(1),OTA_REPO_NEXT)&&!strcmp(ota_repo(2),OTA_REPO_CURRENT)&&
+           !strcmp(ota_repo(3),OTA_REPO_PREVIOUS)&&!ota_repo(4));
+    assert(ota_download_url_allowed("https://github.com/" OTA_REPO_FORK "/releases/download/v3.1.0-mr2/" OTA_ASSET));
+    assert(!ota_download_url_allowed("https://github.com/And137/RecoveryGatewayX/releases/download/v3.1.0-mr2/firmware.bin"));
+    /* Fork suffix: newer than the same upstream version, older than the next one. */
+    {ota_version_t u,m1,m2,mb,n;
+     assert(ota_version_parse("3.1.0",&u)&&ota_version_parse("v3.1.0-mr1",&m1)&&ota_version_parse("3.1.0-mr2",&m2)&&
+            ota_version_parse("3.1.0-mr3-beta.1",&mb)&&ota_version_parse("3.1.1",&n));
+     assert(m2.fork==2&&mb.fork==3&&mb.stage==2&&mb.serial==1);
+     assert(ota_version_compare(&m1,&u)>0&&ota_version_compare(&m2,&m1)>0&&ota_version_compare(&mb,&m2)>0&&ota_version_compare(&n,&mb)>0);
+     const char *badmr[]={"3.1.0-mr","3.1.0-mr0","3.1.0-mrx","3.1.0-mr2x","3.1.0-mr-1","3.1.0-mr2-gamma"};
+     for(unsigned i=0;i<sizeof badmr/sizeof badmr[0];i++) assert(!ota_version_parse(badmr[i],&u));}
     assert(ota_download_url_allowed("https://github.com/" OTA_REPO_PREVIOUS "/releases/download/v0.1.31-Mattboxx-1.10/" OTA_ASSET));
     assert(ota_download_url_allowed("https://github.com/" OTA_REPO_NEXT "/releases/download/v3.0.28/" OTA_ASSET));
     assert(ota_download_url_allowed("https://github.com/mattboxx/recoverygateway/releases/download/v3.0.28/" OTA_ASSET));
@@ -389,8 +400,8 @@ static bool no_partition;
 static const esp_partition_t *ota_flash_next_partition(void){return no_partition?NULL:&part;}
 static const esp_app_desc_t *esp_app_get_description(void){return &app;}
 static void *heap_caps_malloc(size_t n,int caps){(void)caps;return malloc(n);}
-static int answers[3],calls; static char urls[3][128]; static int fail_transport;
-static esp_http_client_handle_t http_client(const char *url,http_buffer_t *b){assert(calls<3);snprintf(urls[calls],sizeof urls[0],"%s",url);return b;}
+static int answers[4],calls; static char urls[4][128]; static int fail_transport;
+static esp_http_client_handle_t http_client(const char *url,http_buffer_t *b){assert(calls<4);snprintf(urls[calls],sizeof urls[0],"%s",url);return b;}
 static esp_err_t esp_http_client_perform(esp_http_client_handle_t c){
     if(fail_transport==calls+1){calls++;return ESP_FAIL;}
     if(answers[calls]==200)strcpy(c->body,"[{\"tag_name\":\"v0.1.38-Mattboxx-1.14\",\"prerelease\":false,\"draft\":false,\"assets\":[{\"name\":\"" OTA_ASSET "\",\"state\":\"uploaded\",\"size\":1024,\"digest\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\"}]}]");
@@ -401,25 +412,27 @@ static void esp_http_client_cleanup(esp_http_client_handle_t c){(void)c;}
 static int time(void *p){(void)p;return 1800000000;}
 bool ota_remote_select_release(const cJSON *releases,const char *running,bool beta,const char *asset,bool reinstall,uint32_t partition_size,char tag[32],uint32_t *size,unsigned char digest[32]);
 ''' + selector + checker + r'''
-static bool run3(int a,int b,int c){memset(&s_state,0,sizeof s_state);calls=0;fail_transport=0;answers[0]=a;answers[1]=b;answers[2]=c;memset(urls,0,sizeof urls);return check_release();}
+static bool run4(int a,int b,int c,int d){memset(&s_state,0,sizeof s_state);calls=0;fail_transport=0;answers[0]=a;answers[1]=b;answers[2]=c;answers[3]=d;memset(urls,0,sizeof urls);return check_release();}
+static bool run3(int a,int b,int c){return run4(a,b,c,0);}
 static bool run(int a,int b){return run3(a,b,0);}
 int main(void){
     /* After the RecoveryGateway rename: that name answers; no other one is asked. */
-    assert(run(200,0)&&calls==1&&s_state.repo==0&&s_state.update_available&&strstr(urls[0],"/repos/" OTA_REPO_NEXT "/"));
-    assert(!strcmp(s_state.release_url,"https://github.com/" OTA_REPO_NEXT "/releases/tag/v0.1.38-Mattboxx-1.14"));
+    assert(run(200,0)&&calls==1&&s_state.repo==0&&s_state.update_available&&strstr(urls[0],"/repos/" OTA_REPO_FORK "/"));
+    assert(!strcmp(s_state.release_url,"https://github.com/" OTA_REPO_FORK "/releases/tag/v0.1.38-Mattboxx-1.14"));
     /* Today (not yet renamed): 404 for RecoveryGateway, then the current name. */
-    assert(run(404,200)&&calls==2&&s_state.repo==1&&strstr(urls[1],"/repos/" OTA_REPO_CURRENT "/"));
-    assert(!strcmp(s_state.release_url,"https://github.com/" OTA_REPO_CURRENT "/releases/tag/v0.1.38-Mattboxx-1.14"));
+    assert(run(404,200)&&calls==2&&s_state.repo==1&&strstr(urls[1],"/repos/" OTA_REPO_NEXT "/"));
+    assert(!strcmp(s_state.release_url,"https://github.com/" OTA_REPO_NEXT "/releases/tag/v0.1.38-Mattboxx-1.14"));
     /* Before the earlier rename: both newer names 404, then the previous name. */
-    assert(run3(404,404,200)&&calls==3&&s_state.repo==2&&strstr(urls[2],"/repos/" OTA_REPO_PREVIOUS "/"));
-    assert(!strcmp(s_state.release_url,"https://github.com/" OTA_REPO_PREVIOUS "/releases/tag/v0.1.38-Mattboxx-1.14"));
+    assert(run3(404,404,200)&&calls==3&&s_state.repo==2&&strstr(urls[2],"/repos/" OTA_REPO_CURRENT "/"));
+    assert(!strcmp(s_state.release_url,"https://github.com/" OTA_REPO_CURRENT "/releases/tag/v0.1.38-Mattboxx-1.14"));
     /* Any other failure never falls back (rate limit, 5xx, moved, transport). */
     int other[]={403,429,500,301};
     for(unsigned i=0;i<4;i++){assert(!run(other[i],200)&&calls==1&&!s_state.checked&&!s_state.update_available);}
     for(unsigned i=0;i<4;i++){assert(!run3(404,other[i],200)&&calls==2&&!s_state.checked);}
     memset(&s_state,0,sizeof s_state);calls=0;answers[0]=200;fail_transport=1;assert(!check_release()&&calls==1);
     /* Every name missing: clean failure, nothing cached. */
-    assert(!run3(404,404,404)&&calls==3&&!s_state.checked&&!s_state.latest_version[0]);
+    assert(run4(404,404,404,200)&&calls==4&&s_state.repo==3&&strstr(urls[3],"/repos/" OTA_REPO_PREVIOUS "/"));
+    assert(!run4(404,404,404,404)&&calls==4&&!s_state.checked&&!s_state.latest_version[0]);
     /* Unavailable executor or slot must not be presented as "up to date". */
     no_partition=true;
     assert(!run(200,0)&&calls==1&&!s_state.checked&&!s_state.update_available);

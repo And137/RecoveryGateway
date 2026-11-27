@@ -31,23 +31,29 @@
  * 3.0.28: the product is RecoveryGateway; the repository will be renamed to
  * Mattboxx/RecoveryGateway once gateways run this bridge. Never reuse an old name
  * for another repository. */
+/* And137 fork (multicast relay): this firmware updates from the fork first.
+ * The upstream names follow only if the fork answers 404, so an upstream
+ * image (without the relay) is never offered while the fork exists. */
+#define OTA_REPO_FORK "And137/RecoveryGateway"
 #define OTA_REPO_NEXT "Mattboxx/RecoveryGateway"
 #define OTA_REPO_CURRENT "Mattboxx/esp32-tailnet-gateway"
 #define OTA_REPO_PREVIOUS "Mattboxx/esp32-tailscale-gateway-NAS-recovery"
-#define OTA_REPO_COUNT 3u
+#define OTA_REPO_COUNT 4u
 #define OTA_RELEASES_API_PREFIX "https://api.github.com/repos/"
 #define OTA_RELEASES_API_SUFFIX "/releases?per_page=10"
 /* Exact longest permitted endpoint, including its NUL (the previous name is
  * the longest); checked below. */
 #define OTA_RELEASES_API_BYTES sizeof(OTA_RELEASES_API_PREFIX OTA_REPO_PREVIOUS OTA_RELEASES_API_SUFFIX)
-_Static_assert(sizeof(OTA_REPO_PREVIOUS) >= sizeof(OTA_REPO_CURRENT) && sizeof(OTA_REPO_PREVIOUS) >= sizeof(OTA_REPO_NEXT),
+_Static_assert(sizeof(OTA_REPO_PREVIOUS) >= sizeof(OTA_REPO_CURRENT) && sizeof(OTA_REPO_PREVIOUS) >= sizeof(OTA_REPO_NEXT) &&
+               sizeof(OTA_REPO_PREVIOUS) >= sizeof(OTA_REPO_FORK),
                "OTA_RELEASES_API_BYTES must fit the longest repository name");
-#define OTA_FORK_REPO OTA_REPO_CURRENT
+#define OTA_FORK_REPO OTA_REPO_FORK
 #define OTA_FORK_URL "https://github.com/" OTA_FORK_REPO
 
 static inline const char *ota_repo(unsigned index)
 {
-    return index == 0 ? OTA_REPO_NEXT : index == 1 ? OTA_REPO_CURRENT : index == 2 ? OTA_REPO_PREVIOUS : NULL;
+    return index == 0 ? OTA_REPO_FORK : index == 1 ? OTA_REPO_NEXT : index == 2 ? OTA_REPO_CURRENT :
+           index == 3 ? OTA_REPO_PREVIOUS : NULL;
 }
 
 /* Returns the part after ".../<repo>/releases/download/", or NULL. */
@@ -63,7 +69,7 @@ static inline const char *ota_release_download_tail(const char *url, const char 
  * (upstream base + edition). Product builds from 2.0.0 on: "2.0.0[-rc.1]".
  * Every product version is newer than every legacy one, so a legacy-tagged
  * bridge release can move old devices to an updater that understands both. */
-typedef struct { uint32_t scheme, upstream[3], edition[2], stage, serial; } ota_version_t;
+typedef struct { uint32_t scheme, upstream[3], edition[2], fork, stage, serial; } ota_version_t;
 
 static inline bool ota_number(const char **p, uint32_t *out)
 {
@@ -95,6 +101,11 @@ static inline bool ota_version_parse(const char *text, ota_version_t *out)
         if (v.upstream[0] < 2) return false;
         v.scheme = 1;
     }
+    /* And137 fork builds: "3.1.0-mr2" (optionally "-mr2-beta.1"). */
+    if (!strncmp(p, "-mr", 3)) {
+        p += 3;
+        if (!ota_number(&p, &v.fork) || v.fork == 0) return false;
+    }
     v.stage = 4;
     if (*p == '-') {
         ++p;
@@ -114,8 +125,8 @@ static inline bool ota_version_parse(const char *text, ota_version_t *out)
 
 static inline int ota_version_compare(const ota_version_t *a, const ota_version_t *b)
 {
-    uint32_t aa[] = {a->scheme, a->upstream[0], a->upstream[1], a->upstream[2], a->edition[0], a->edition[1], a->stage, a->serial};
-    uint32_t bb[] = {b->scheme, b->upstream[0], b->upstream[1], b->upstream[2], b->edition[0], b->edition[1], b->stage, b->serial};
+    uint32_t aa[] = {a->scheme, a->upstream[0], a->upstream[1], a->upstream[2], a->edition[0], a->edition[1], a->fork, a->stage, a->serial};
+    uint32_t bb[] = {b->scheme, b->upstream[0], b->upstream[1], b->upstream[2], b->edition[0], b->edition[1], b->fork, b->stage, b->serial};
     for (unsigned i = 0; i < sizeof aa / sizeof aa[0]; ++i)
         if (aa[i] != bb[i]) return aa[i] > bb[i] ? 1 : -1;
     return 0;

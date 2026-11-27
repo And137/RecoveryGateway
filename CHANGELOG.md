@@ -13,6 +13,9 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   the Tailnet, bridges groups that share a port, off by default. Network →
   Internet → Multicast relay, `/api/mesh-relay`. See
   [docs/MULTICAST-RELAY.md](docs/MULTICAST-RELAY.md).
+- "Bridge groups on the same port" switch for the relay (mr2).
+- Online updates come from And137/RecoveryGateway first; version `3.1.0-mr2`,
+  where `-mr<N>` sorts above the same upstream version (mr2).
 
 ## [3.1.0] - 2026-11-21
 
