@@ -94,6 +94,8 @@ curl -X POST http://<gateway>/api/mesh-relay -H 'Content-Type: application/json'
 
 ## Example: the setup this was built for
 
+Step-by-step web UI walkthrough of this setup: [MESHTASTIC-TWO-GATEWAYS.md](MESHTASTIC-TWO-GATEWAYS.md).
+
 Two gateways in one tailnet; example addresses, replace with your own.
 
 ```
