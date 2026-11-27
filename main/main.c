@@ -81,8 +81,8 @@
 #include "telegram_commands.h"
 #if CONFIG_TSR_DDNS
 #include "ddns.h"
-#include "mesh_relay.h"
 #endif
+#include "mesh_relay.h"
 #include "tailnet_names.h"
 #include "settings_snapshot.h"
 #include "reset_history.h"

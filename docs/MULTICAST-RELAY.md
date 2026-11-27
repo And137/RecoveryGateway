@@ -208,6 +208,58 @@ Fork release tags must be `v<upstream>-mr<N>` (optionally `-beta.N` and so on
 as a GitHub pre-release) with a `firmware.bin` asset. `-mr<N>` sorts above the
 same upstream version and below the next one.
 
+## Experimental: boards with 2 MB quad PSRAM (`-r2` files)
+
+**Untested on hardware.** For ESP32-S3 boards with **2 MB quad-SPI PSRAM and
+8 MB or more of flash**, for example an ESP32-S3FH4R2 "SuperMini" (HW-747)
+fitted with 16 MB flash. The standard image needs 8 MB octal PSRAM and
+restarts in a loop on these boards.
+
+First check the board: `esptool --chip esp32s3 -p <PORT> flash-id`.
+
+- *Features* must show `Embedded PSRAM 2MB`.
+- *Detected flash size* must be **8MB or more**.
+- A SuperMini with only the in-package 4 MB flash cannot run this firmware.
+
+Differences from the standard build (`env:esp32-s3-r2`, `tools/r2_sdkconfig.py`):
+
+- PSRAM in quad mode.
+- Code and read-only data run from flash. The standard build copies them to
+  PSRAM, which does not fit in 2 MB.
+- Left out to save memory: W5500 SPI Ethernet, PPP for cellular modems, the
+  SNMP agent and dynamic DNS.
+- Kept: Wi-Fi uplink, AP, Tailscale, routing, the web UI and the multicast
+  relay.
+- Same partition layout and settings format as the standard build.
+- The online updater of this build installs only the release asset
+  `firmware-r2.bin`, never the standard image.
+
+Files: `firmware-r2.bin`, `bootloader-r2.bin`, `factory-8MB-r2.bin`, plus
+the shared `partitions.bin` and `ota_data_initial.bin`.
+
+```sh
+# new board, erases everything
+esptool --chip esp32s3 -p <PORT> erase-flash
+esptool --chip esp32s3 -p <PORT> --baud 460800 write-flash 0x0 factory-8MB-r2.bin
+# update keeping settings
+esptool --chip esp32s3 -p <PORT> --baud 460800 write-flash \
+  0x0 bootloader-r2.bin 0x8000 partitions.bin 0x19000 ota_data_initial.bin 0x20000 firmware-r2.bin
+```
+
+Never upload the standard `firmware.bin` to such a board through System →
+Firmware → Manual upload: it would restart in a loop until reflashed over USB.
+
+Keep the gateway lean. Leave off in the web UI everything the relay does not
+need (all off by default):
+
+- the cellular and USB Ethernet uplinks: they also take over the board's only
+  USB port;
+- MQTT/Home Assistant, ntfy, Telegram and e-mail notifications;
+- the exit node and 4via6.
+
+Results are welcome: whether it boots, and the free heap and PSRAM shown in
+the web UI after a day of relaying.
+
 ## Limits
 
 - IPv4 only; up to 4 peers and 4 groups; datagrams up to 1400 bytes.
@@ -255,6 +307,10 @@ W węzłach włącz Wi-Fi i **UDP broadcast**.
 - **Z zachowaniem ustawień:** w panelu System → Firmware → Manual upload
   wskaż `firmware.bin`, albo użyj esptool z 4 plikami (polecenie wyżej).
 - **Nowa płytka:** `erase-flash`, potem `factory-8MB.bin` pod 0x0.
+- **Płytki z 2 MB PSRAM (np. SuperMini HW-747 z 16 MB flash):** pliki `-r2`
+  są eksperymentalne i jeszcze nietestowane. Na takiej płytce nie wgrywaj
+  zwykłego `firmware.bin`. Najpierw sprawdź `esptool flash-id`: wymagane jest
+  2 MB PSRAM i co najmniej 8 MB flash.
 - **Aktualizacje:** od `3.1.0-mr2` System → Firmware sprawdza wydania tego
   forka, więc proponuje tylko wersje z przekaźnikiem. Automatyczne
   aktualizacje są domyślnie wyłączone. Wersję `mr1` trzeba raz zaktualizować

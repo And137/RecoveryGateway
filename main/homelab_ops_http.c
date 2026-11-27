@@ -18,8 +18,8 @@
 #include "notify_channels.h"
 #if CONFIG_TSR_DDNS
 #include "ddns.h"
-#include "mesh_relay.h"
 #endif
+#include "mesh_relay.h"
 #include "throughput.h"
 #include "service_evidence.h"
 #include "ml_policy.h"

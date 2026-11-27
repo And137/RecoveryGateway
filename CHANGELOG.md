@@ -16,6 +16,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - "Bridge groups on the same port" switch for the relay (mr2).
 - Online updates come from And137/RecoveryGateway first; version `3.1.0-mr2`,
   where `-mr<N>` sorts above the same upstream version (mr2).
+- Experimental build `env:esp32-s3-r2` for ESP32-S3 boards with 2 MB quad
+  PSRAM and >= 8 MB flash: quad PSRAM, code from flash, no W5500/PPP/SNMP/DDNS;
+  online updates use the asset `firmware-r2.bin` (mr3).
+
+### Fixed (And137 fork)
+
+- The multicast relay failed to compile in builds without dynamic DNS
+  (include inside the DDNS guard) (mr3).
 
 ## [3.1.0] - 2026-11-21
 

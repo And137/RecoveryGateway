@@ -18,7 +18,13 @@
  * (firmware-<lang>.bin, firmware-eth.bin) belong to the 4 MB layout and are
  * never offered to this firmware. */
 #ifndef OTA_ASSET
+#if defined(CONFIG_SPIRAM_MODE_QUAD) && CONFIG_SPIRAM_MODE_QUAD
+/* And137 fork, experimental 2 MB quad-PSRAM build (env esp32-s3-r2): its own
+ * release asset, so the octal-PSRAM image is never installed on such a board. */
+#define OTA_ASSET "firmware-r2.bin"
+#else
 #define OTA_ASSET "firmware.bin"
+#endif
 #endif
 
 /* Repository rename bridge. The releases API is requested with redirects
