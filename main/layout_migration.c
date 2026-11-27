@@ -219,6 +219,9 @@ void layout_migration_init(void)
     s_status.layout = (uint8_t)layout;
     s_status.physical_flash = physical;
     s_status.needed = layout == MIG_LAYOUT_V2;
+#if defined(CONFIG_TSR_LEAN_4MB) && CONFIG_TSR_LEAN_4MB
+    s_status.needed = false;   /* And137 fork: the 4 MB layout is intended here */
+#endif
 #if CONFIG_TSR_MIGRATION_BRIDGE
     s_status.bridge = true;
     s_status.supported = layout == MIG_LAYOUT_V2 && physical >= 8u * 1024 * 1024;

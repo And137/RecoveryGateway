@@ -3,21 +3,24 @@
 """PIO pre-build hook for env:esp32-s3-r2 (EXPERIMENTAL, And137 fork).
 
 Derives sdkconfig.esp32-s3-r2 from sdkconfig.esp32-s3 for ESP32-S3 boards with
-2 MB of quad-SPI PSRAM, such as the ESP32-S3FH4R2 "SuperMini" (HW-747) with
-external flash of 8 MB or more:
+4 MB of flash and 2 MB of quad-SPI PSRAM, such as the ESP32-S3FH4R2
+"SuperMini" (HW-747). A lean Meshtastic relay gateway:
 
 - PSRAM in quad mode instead of octal;
 - code and read-only data run from flash: the 8 MB-PSRAM build copies them to
   PSRAM (XIP from PSRAM), which does not fit in 2 MB;
-- the same 8 MB partition layout, so OTA keeps working on 8/16 MB flash;
-- modules a Meshtastic relay gateway does not need are left out to save RAM
-  and flash: W5500 SPI Ethernet, PPP (cellular modems with AT/PPP), SNMP agent
-  and dynamic DNS. Their cards report "not compiled"/"disabled". Wi-Fi uplink,
-  AP, Tailscale, routing, the web UI and the multicast relay stay.
+- the 4 MB layout of partitions-2x.csv: two 1920 KiB OTA slots, no "storage"
+  partition (no on-flash history), NVS at the usual offset;
+- smaller image: optimisation for size (-Os) instead of speed, silent
+  assertions, INFO logs compiled out (WARN and above stay), the common CA
+  bundle instead of the full one, English-only web UI;
+- left out: W5500 SPI Ethernet, PPP (cellular modems with AT/PPP), the SNMP
+  agent and dynamic DNS. Their cards report "not compiled"/"disabled". Wi-Fi
+  uplink, AP, Tailscale, routing, the web UI and the multicast relay stay.
 
 The online updater of this build looks for the asset firmware-r2.bin (see
 OTA_ASSET in main/ota_validation.h), so it never installs an octal-PSRAM image.
-Whether 2 MB leaves enough memory for the gateway is NOT verified.
+Whether 2 MB of PSRAM leaves enough memory for the gateway is NOT verified.
 """
 import os
 Import("env")  # type: ignore  # noqa: F821
@@ -38,6 +41,32 @@ SET = {
     "CONFIG_LWIP_PPP_SUPPORT": "# CONFIG_LWIP_PPP_SUPPORT is not set",
     "CONFIG_TSR_SNMP": "# CONFIG_TSR_SNMP is not set",
     "CONFIG_TSR_DDNS": "# CONFIG_TSR_DDNS is not set",
+    # 4 MB flash: the 2.x layout with two 1920 KiB slots.
+    "CONFIG_ESPTOOLPY_FLASHSIZE_4MB": "CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y",
+    "CONFIG_ESPTOOLPY_FLASHSIZE_8MB": "# CONFIG_ESPTOOLPY_FLASHSIZE_8MB is not set",
+    "CONFIG_ESPTOOLPY_FLASHSIZE": 'CONFIG_ESPTOOLPY_FLASHSIZE="4MB"',
+    "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME": 'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-2x.csv"',
+    "CONFIG_PARTITION_TABLE_FILENAME": 'CONFIG_PARTITION_TABLE_FILENAME="partitions-2x.csv"',
+    # Size over speed.
+    "CONFIG_COMPILER_OPTIMIZATION_PERF": "# CONFIG_COMPILER_OPTIMIZATION_PERF is not set",
+    "CONFIG_COMPILER_OPTIMIZATION_SIZE": "CONFIG_COMPILER_OPTIMIZATION_SIZE=y",
+    "CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE": "# CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE is not set",
+    "CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT": "CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y",
+    "CONFIG_LOG_MAXIMUM_LEVEL_INFO": "# CONFIG_LOG_MAXIMUM_LEVEL_INFO is not set",
+    "CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT": "CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y",
+    "CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL": "# CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL is not set",
+    "CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN": "CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y",
+    "CONFIG_TSR_LEAN_4MB": "CONFIG_TSR_LEAN_4MB=y",
+}
+# Derived values and deprecated aliases of the options above: dropped so the
+# build recomputes them from the new choices.
+DROP = {
+    "CONFIG_COMPILER_OPTIMIZATION_ASSERTION_LEVEL", "CONFIG_LOG_MAXIMUM_LEVEL",
+    "CONFIG_OPTIMIZATION_LEVEL_DEBUG", "CONFIG_COMPILER_OPTIMIZATION_LEVEL_DEBUG",
+    "CONFIG_COMPILER_OPTIMIZATION_DEFAULT", "CONFIG_OPTIMIZATION_LEVEL_RELEASE",
+    "CONFIG_COMPILER_OPTIMIZATION_LEVEL_RELEASE", "CONFIG_OPTIMIZATION_ASSERTIONS_ENABLED",
+    "CONFIG_OPTIMIZATION_ASSERTIONS_SILENT", "CONFIG_OPTIMIZATION_ASSERTIONS_DISABLED",
+    "CONFIG_OPTIMIZATION_ASSERTION_LEVEL",
 }
 
 
@@ -61,6 +90,8 @@ if not os.path.exists(target) or os.path.getmtime(target) < newest:
             name_ = option_name(line)
             if name_ in wanted:
                 line = wanted.pop(name_) + "\n"
+            elif name_ in DROP:
+                continue
             elif name_ and (name_.startswith("CONFIG_LWIP_PPP_") or name_ == "CONFIG_PPP_SUPPORT"):
                 continue  # PPP sub-options vanish with PPP support
             lines.append(line)

@@ -108,6 +108,14 @@ menu "Example Configuration"
             and the layout migration that rewrites the bootloader and the
             partition table. Never set it in a 3.x image.
 
+    config TSR_LEAN_4MB
+        bool "Lean build for 4 MB flash (And137 fork, env esp32-s3-r2)"
+        default n
+        help
+            The 4 MB layout (two 1920 KiB slots) is intended: the web UI is
+            English only, as in the 2.1 bridge, and the 2.x -> 3.x layout
+            migration card is not shown. Never set it in an 8 MB image.
+
     config TSR_MIGRATION_SOURCE_URL
         string "Migration test source (developers only; empty = GitHub releases)"
         default ""
