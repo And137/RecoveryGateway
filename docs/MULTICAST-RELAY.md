@@ -135,6 +135,20 @@ Two gateways in one tailnet; example addresses, replace with your own.
 **Tailscale policy**: if your ACLs restrict traffic, allow UDP 4430 between
 the gateways.
 
+**Reaching devices on the other side (TCP, for example the Meshtastic app):**
+
+- Both gateways: *Accept routes* on.
+- Each gateway advertises only its own side's subnet.
+- The home router has static routes to the AP subnets through gateway B.
+- Leave *Source-NAT advertised routes* **off** on gateway B. SNAT rewrites the
+  source of the replies to connections opened from the home LAN, so clients
+  drop them.
+- For tailnet clients (100.x) that reach the home LAN, add a router route
+  `100.64.0.0/10 → gateway B` instead.
+- From mr4, TCP to an accepted subnet route keeps its original source. Before
+  mr4, a node behind a gateway's AP answered from the gateway's tailnet IP
+  and the connection failed, while ping still worked.
+
 ### Testing it
 
 - **UDP only, no LoRa.** Put the test nodes on different LoRa frequency slots

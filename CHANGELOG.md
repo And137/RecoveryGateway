@@ -22,6 +22,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed (And137 fork)
 
+- TCP between a peer's subnet route and the AP subnet (for example the
+  Meshtastic app at 192.168.1.x connecting to a node at 192.168.4.x through
+  two gateways): the AP side's reply was masqueraded to the gateway's tailnet
+  IP and dropped by the client. TCP to accepted subnet routes now keeps its
+  source, as TCP to tailnet addresses already did (mr4).
+
 - The multicast relay failed to compile in builds without dynamic DNS
   (include inside the DDNS guard) (mr3).
 

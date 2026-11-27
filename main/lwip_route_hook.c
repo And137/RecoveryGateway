@@ -1240,6 +1240,17 @@ static err_t napt_forward(struct pbuf *p, struct ip_hdr *iphdr, struct netif *in
         if (wg && outp == wg && ip_in_cgnat(dest_hbo) && proto == 6 /* IPPROTO_TCP */) {
             return ERR_OK;
         }
+        /* And137 fork: the same for TCP to a subnet route accepted from a peer
+         * (for example 192.168.1.0/24 behind another gateway). A host there that
+         * connects to an AP-side server must get the SYN-ACK from 192.168.4.x,
+         * not from this gateway's tailnet IP, or it drops it. The peer accepted
+         * routes, and that subnet reaches the AP subnet through its own routing,
+         * so the original source works in both directions. /0 (exit node) is not
+         * an accepted route here, so Internet-bound TCP keeps NAPT. */
+        tailscale_accepted_route_t accepted;
+        if (wg && outp == wg && proto == 6 /* IPPROTO_TCP */ && accepted_route_lookup(dest_hbo, &accepted)) {
+            return ERR_OK;
+        }
 
         /* SNAT advertised subnet routes (opt-in, tailscale --snat-subnet-routes
          * semantics, default OFF), and always SNAT exit-node egress. A packet
