@@ -10,6 +10,11 @@ reach every node over TCP from either site.
 - **Gateway A: its own access point.** The nodes join the gateway's Wi-Fi.
 - **Gateway B: a client in an existing network.** The gateway and the nodes join the site's Wi-Fi router.
 
+
+> **This is one example.** The gateways work in other combinations too, for example two gateways with their
+> own access points, or two gateways that are both clients of existing Wi-Fi networks, and with up to five
+> gateways. See [Other combinations](#other-combinations) at the end.
+
 Example addresses; replace them with your own.
 
 ```
@@ -167,6 +172,45 @@ Notes:
 The gateways' own web pages (192.168.5.1 and so on) do not open over TCP from the far side's LAN. Use the
 gateway's tailnet address (`http://100.x.y.z/`) from a device running Tailscale, or its local address.
 
+
+## Other combinations
+
+The steps above are one example: one gateway with its own AP, one as a client of an existing network. The
+same pieces work in any mix. Per gateway, decide only **where its nodes are**:
+
+- **Nodes on the gateway's own Wi-Fi.** Set *Local interface* to `Gateway Wi-Fi (AP)` and turn on
+  *Advertise the AP subnet*.
+- **Nodes on the network the gateway joins.** Set *Local interface* to `Uplink` and add that LAN in
+  *Additional advertised subnet routes*. That network's router needs static routes to the other sides
+  through this gateway.
+
+Then, on every gateway:
+
+- *Accept peer subnet routes* on;
+- *Source-NAT advertised routes* off;
+- the same groups and tunnel port;
+- all the other gateways in *Peer gateways*;
+- the routes approved in the admin console.
+
+| Combination | Relay *Local interface* | Advertise | Router static routes needed |
+| --- | --- | --- | --- |
+| AP + client (this guide) | A: AP, B: Uplink | A: AP subnet, B: home LAN | at B's site: A's AP subnet → B |
+| **AP + AP** | both: AP | each: its AP subnet | none; the uplink networks are only used for Internet access and are not advertised |
+| **client + client** | both: Uplink | each: its LAN | at each site: the other site's LAN → the local gateway |
+| three to five gateways, any mix | per gateway, as above | per gateway, as above | at each client site: every other advertised subnet → the local gateway |
+
+Constraints in every combination:
+
+- **Advertised subnets must not overlap** (two sites both on 192.168.1.0/24 cannot route to each other).
+  - Uplink networks that are not advertised may overlap. AP + AP works even when both sites' routers use
+    192.168.1.0/24.
+  - Two gateways must not advertise the same subnet.
+- **One relay interface per gateway.** If a gateway has nodes both on its AP and on its uplink network,
+  only the chosen side is relayed. Move those nodes to one side, or use one more gateway.
+- **Up to 4 peers per gateway**, so up to five gateways in a full mesh.
+- The Meshtastic app reaches the far side's nodes over TCP when the routes above are in place. A gateway's
+  own web page is reachable from the far side only through its tailnet address.
+
 ---
 
 ## Wersja polska
@@ -177,6 +221,11 @@ też łączyć się przez TCP z każdym węzłem z obu stron.
 - **Bramka A: ma własny AP.** Węzły łączą się z jej Wi-Fi.
 - **Bramka B: działa jako klient w istniejącej sieci.** Bramka i węzły łączą się z routerem Wi-Fi w danej
   lokalizacji.
+
+
+> **To tylko przykład.** Bramki działają też w innych układach, np. dwie bramki z własnymi AP albo dwie
+> bramki będące klientami istniejących sieci Wi-Fi, i do pięciu bramek naraz. Opisuje je sekcja
+> [Inne układy](#inne-układy) na końcu.
 
 Adresy jak na schemacie wyżej; zastąp je własnymi.
 
@@ -324,3 +373,43 @@ Uwagi:
 
 Same panele bramek (192.168.5.1 itd.) nie otwierają się przez TCP z sieci po drugiej stronie. Wchodź na nie przez
 adres tailnet (`http://100.x.y.z/`) z urządzenia z Tailscale albo z ich sieci lokalnej.
+
+
+### Inne układy
+
+Kroki powyżej to jeden przykład: jedna bramka z własnym AP, druga jako klient istniejącej sieci. Te same
+elementy działają w dowolnym połączeniu. Dla każdej bramki trzeba tylko ustalić, **gdzie są jej węzły**:
+
+- **Węzły w Wi-Fi samej bramki.** *Local interface* ustaw na `Gateway Wi-Fi (AP)` i włącz *Advertise the
+  AP subnet*.
+- **Węzły w sieci, do której bramka się podłącza.** *Local interface* ustaw na `Uplink`, a ten LAN wpisz w
+  *Additional advertised subnet routes*. Router tej sieci potrzebuje tras statycznych do pozostałych stron
+  przez tę bramkę.
+
+Dalej na każdej bramce:
+
+- *Accept peer subnet routes* włączone;
+- *Source-NAT advertised routes* wyłączone;
+- te same grupy i port tunelu;
+- wszystkie pozostałe bramki w *Peer gateways*;
+- trasy zatwierdzone w panelu administracyjnym.
+
+| Układ | *Local interface* przekaźnika | Rozgłaszane | Trasy statyczne w routerach |
+| --- | --- | --- | --- |
+| AP + klient (ten przewodnik) | A: AP, B: Uplink | A: podsieć AP, B: sieć domowa | w lokalizacji B: podsieć AP bramki A → B |
+| **AP + AP** | obie: AP | każda: swoja podsieć AP | niepotrzebne; sieci uplinku służą tylko do dostępu do internetu i nie są rozgłaszane |
+| **klient + klient** | obie: Uplink | każda: swój LAN | w każdej lokalizacji: LAN drugiej strony → lokalna bramka |
+| od trzech do pięciu bramek, dowolnie | dla każdej bramki jak wyżej | dla każdej bramki jak wyżej | w każdej lokalizacji z bramką-klientem: każda inna rozgłaszana podsieć → lokalna bramka |
+
+Ograniczenia w każdym układzie:
+
+- **Rozgłaszane podsieci nie mogą się pokrywać** (dwie lokalizacje z siecią 192.168.1.0/24 nie połączą się
+  routingiem).
+  - Sieci uplinku, które nie są rozgłaszane, mogą się pokrywać. Układ AP + AP działa nawet wtedy, gdy oba
+    routery mają 192.168.1.0/24.
+  - Dwie bramki nie mogą rozgłaszać tej samej podsieci.
+- **Jeden interfejs przekaźnika na bramkę.** Jeśli bramka ma węzły i w swoim AP, i w sieci uplinku,
+  przekazywana jest tylko wybrana strona. Przenieś te węzły na jedną stronę albo dodaj kolejną bramkę.
+- **Do 4 innych bramek na liście**, czyli maksymalnie pięć bramek połączonych każda z każdą.
+- Aplikacja Meshtastic łączy się przez TCP z węzłami po drugiej stronie, gdy są ustawione powyższe trasy.
+  Panel bramki jest dostępny z drugiej strony tylko przez jej adres tailnet.
