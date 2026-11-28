@@ -4,7 +4,7 @@
 > fix used here are not in upstream. Background: [MULTICAST-RELAY.md](MULTICAST-RELAY.md).
 > Polish version below / [wersja polska poniżej](#wersja-polska).
 
-This guide connects Meshtastic nodes on Wi-Fi at two sites into one UDP mesh. The Meshtastic app can also
+This guide explains how to connect Meshtastic nodes on Wi-Fi at two sites into one UDP mesh. The Meshtastic app can also
 reach every node over TCP from either site.
 
 - **Gateway A: its own access point.** The nodes join the gateway's Wi-Fi.
@@ -215,7 +215,7 @@ Constraints in every combination:
 
 ## Wersja polska
 
-Przewodnik łączy węzły Meshtastic po Wi-Fi w dwóch lokalizacjach w jedną sieć UDP. Aplikacja Meshtastic może
+Przewodnik ten opisuje jak połączy węzły Meshtastic po Wi-Fi w dwóch lokalizacjach w jedną sieć UDP. Aplikacja Meshtastic może
 też łączyć się przez TCP z każdym węzłem z obu stron.
 
 - **Bramka A: ma własny AP.** Węzły łączą się z jej Wi-Fi.
