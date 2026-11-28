@@ -45,7 +45,7 @@ Chip type:          ESP32-P4 (revision v1.3)
 Features:           Dual Core + LP Core, 400MHz
 ```
 
-The ESP32-P4-Nano tested for this fork (bought November 2026) reports
+The ESP32-P4-Nano about to be tested for this fork (bought November 2026) reports
 **revision v1.3**, so it needs the **`-p4v1`** files. Do not rely on that for
 another board: check each one. The "400MHz" feature line is the chip's
 rating; a v1.x image runs the CPU at 360 MHz, the most ESP-IDF allows on that
@@ -177,7 +177,7 @@ Files: `sdkconfig.defaults.esp32p4` (ESP-IDF applies it after
   `esptool --chip esp32p4 -p <PORT> chip-id` (wiersz `Chip type:`).
   `<PORT>` to port szeregowy płytki na danym komputerze, np. `COMx` w
   Windows albo `/dev/ttyUSB0` w Linuksie; może się zmieniać.
-- **Płytka testowana dla tego forka** (kupiona w listopadzie 2026) ma
+- **Płytka, która będzie testowana dla tego forka** (kupiona w listopadzie 2026) ma
   rewizję **v1.3**, więc potrzebuje plików **`-p4v1`**. Każdą płytkę
   sprawdź jednak osobno.
 - **Kopia fabrycznego oprogramowania** przed wgraniem:
