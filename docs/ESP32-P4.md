@@ -35,7 +35,21 @@ the chip first:
 esptool --chip esp32p4 -p <PORT> chip-id
 ```
 
-Look for `Chip is ESP32-P4 (revision v1.0)` or `(revision v3.1)`.
+`<PORT>` is the serial port the board gets on your computer, for example
+`COMx` (e.g. `COM3`) on Windows or `/dev/ttyUSB0` / `/dev/ttyACM0` on Linux; it can change
+from one computer or USB socket to another. esptool 5 prints the revision on
+the `Chip type:` line:
+
+```text
+Chip type:          ESP32-P4 (revision v1.3)
+Features:           Dual Core + LP Core, 400MHz
+```
+
+The ESP32-P4-Nano tested for this fork (bought November 2026) reports
+**revision v1.3**, so it needs the **`-p4v1`** files. Do not rely on that for
+another board: check each one. The "400MHz" feature line is the chip's
+rating; a v1.x image runs the CPU at 360 MHz, the most ESP-IDF allows on that
+revision.
 
 | Chip revision | Files |
 | --- | --- |
@@ -48,17 +62,48 @@ or P4 files on an S3; esptool and the bootloader refuse them anyway.
 ## Flashing
 
 Connect the USB-C port marked UART. If no port appears, hold BOOT while
-pressing RESET.
+pressing RESET. Replace `<PORT>` with the board's serial port (see above).
+
+**1. Back up the factory firmware** (16 MB, takes a few minutes). With this
+file the board can go back to its original state:
 
 ```sh
-# new board; erases everything
-esptool --chip esp32p4 -p <PORT> erase-flash
-esptool --chip esp32p4 -p <PORT> --baud 460800 write-flash 0x0 factory-16MB-p4.bin     # v1.x: factory-16MB-p4v1.bin
-
-# update keeping settings (v3.x shown; the bootloader is at 0x2000 on the P4, not 0x0)
-esptool --chip esp32p4 -p <PORT> --baud 460800 write-flash \
-  0x2000 bootloader-p4.bin 0x8000 partitions-p4.bin 0x19000 ota_data_initial.bin 0x20000 firmware-p4.bin
+esptool --chip esp32p4 -p <PORT> --baud 460800 read-flash 0 0x1000000 p4-nano-factory-16MB.bin
+# restore later: esptool --chip esp32p4 -p <PORT> --baud 460800 write-flash 0x0 p4-nano-factory-16MB.bin
 ```
+
+**2. Flash the gateway.** Use the files for your chip revision:
+
+```sh
+# chip revision v1.x (for example v1.3); new board, erases everything
+esptool --chip esp32p4 -p <PORT> erase-flash
+esptool --chip esp32p4 -p <PORT> --baud 460800 write-flash 0x0 factory-16MB-p4v1.bin
+
+# chip revision v3.x
+esptool --chip esp32p4 -p <PORT> erase-flash
+esptool --chip esp32p4 -p <PORT> --baud 460800 write-flash 0x0 factory-16MB-p4.bin
+```
+
+Later updates keeping settings (v1.x shown; for v3.x use the `-p4` files). On
+the P4 the bootloader is at **0x2000**, not 0x0 as on the S3:
+
+```sh
+esptool --chip esp32p4 -p <PORT> --baud 460800 write-flash \
+  0x2000 bootloader-p4v1.bin 0x8000 partitions-p4v1.bin 0x19000 ota_data_initial.bin 0x20000 firmware-p4v1.bin
+```
+
+**3. First boot.** Open a serial monitor on `<PORT>` at 115200 baud and press
+RESET, for example `python -m serial.tools.miniterm <PORT> 115200` (pyserial
+comes with esptool) or PuTTY. Keep the log of the first 30 seconds:
+
+- lines from ESP-Hosted (tags such as `H_`, `transport`, `sdio`, `rpc`) show
+  whether the P4 reaches the ESP32-C6;
+- the setup code is printed there as well.
+
+If `RecoveryGateway-Setup-XXXX` appears, Wi-Fi through the C6 works. If it
+does not appear, the C6 link failed: Ethernet is off on a new gateway, so
+the web UI cannot be reached, and the log is what shows the cause. Please
+send it with the report.
 
 Then set it up as any other gateway: join `RecoveryGateway-Setup-XXXX`, open
 http://192.168.4.1/ and enter the setup code from the console (115200 baud on
@@ -129,10 +174,21 @@ Files: `sdkconfig.defaults.esp32p4` (ESP-IDF applies it after
   nietestowana na sprzęcie.**
 - **Dwa obrazy:** dla układu P4 w rewizji v3.x pliki `-p4`, dla v1.x pliki
   `-p4v1`. Nie są zamienne. Rewizję sprawdzisz poleceniem
-  `esptool --chip esp32p4 -p <PORT> chip-id`.
+  `esptool --chip esp32p4 -p <PORT> chip-id` (wiersz `Chip type:`).
+  `<PORT>` to port szeregowy płytki na danym komputerze, np. `COMx` w
+  Windows albo `/dev/ttyUSB0` w Linuksie; może się zmieniać.
+- **Płytka testowana dla tego forka** (kupiona w listopadzie 2026) ma
+  rewizję **v1.3**, więc potrzebuje plików **`-p4v1`**. Każdą płytkę
+  sprawdź jednak osobno.
+- **Kopia fabrycznego oprogramowania** przed wgraniem:
+  `esptool --chip esp32p4 -p <PORT> --baud 460800 read-flash 0 0x1000000 p4-nano-factory-16MB.bin`.
 - **Wgrywanie:** port USB-C oznaczony UART, `erase-flash`, potem
-  `factory-16MB-p4.bin` (lub `-p4v1`) pod 0x0. Przy aktualizacji z
-  zachowaniem ustawień bootloader idzie pod **0x2000**, nie 0x0.
+  `factory-16MB-p4v1.bin` (lub `factory-16MB-p4.bin` dla v3.x) pod 0x0. Przy
+  aktualizacji z zachowaniem ustawień bootloader idzie pod **0x2000**, nie 0x0.
+- **Pierwszy start:** monitor portu szeregowego, 115200 bodów; zapisz log z
+  pierwszych 30 sekund po RESET. Wpisy `H_`, `transport`, `sdio`, `rpc`
+  pokazują, czy P4 łączy się z ESP32-C6. Jeśli sieć
+  `RecoveryGateway-Setup-XXXX` się nie pojawi, przyślij ten log.
 - **Ethernet:** Network → Ethernet, włącz i wybierz SPI (W5500). Na tej
   płytce ta opcja obsługuje wbudowane gniazdo, a pola pinów są pomijane.
   Restart.
