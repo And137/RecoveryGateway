@@ -29,7 +29,7 @@ endif()
 # 3.0: one image with every Web UI language (the 3.5 MB app slots of the 8 MB
 # layout have room). The 2.1 migration bridge must fit a 1920 KiB 2.x slot and
 # stays English only.
-if(CONFIG_TSR_MIGRATION_BRIDGE OR CONFIG_TSR_LEAN_4MB)
+if(CONFIG_TSR_MIGRATION_BRIDGE)
     set(_index_flags "--english-only")
     set(_index_c "index_html_data_en.c")
 else()

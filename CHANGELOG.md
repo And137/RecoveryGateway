@@ -16,13 +16,9 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - "Bridge groups on the same port" switch for the relay (mr2).
 - Online updates come from And137/RecoveryGateway first; version `3.1.0-mr2`,
   where `-mr<N>` sorts above the same upstream version (mr2).
-- Experimental build `env:esp32-s3-r2` for ESP32-S3 boards with 2 MB quad
-  PSRAM and >= 8 MB flash: quad PSRAM, code from flash, no W5500/PPP/SNMP/DDNS;
-  online updates use the asset `firmware-r2.bin` (mr3).
-- `env:esp32-s3-r2` now targets 4 MB flash (ESP32-S3FH4R2 SuperMini): 4 MB
-  layout with two 1920 KiB OTA slots, -Os, silent assertions, INFO logs
-  compiled out, common CA bundle, English-only UI (Kconfig `TSR_LEAN_4MB`, which
-  also hides the 2.x layout-migration card) (mr5).
+- Experimental `env:esp32-s3-r2` for ESP32-S3 with 2 MB quad PSRAM (mr3, mr5)
+  **withdrawn**: the web UI ran, but the board restarted when the tunnel came
+  up. Kept on branch `experimental/r2-4mb` until it can be tested on hardware.
 
 ### Fixed (And137 fork)
 
