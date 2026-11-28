@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "runtime_metrics.h"
+#include "coproc_compat.h"
 #include "sdkconfig.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -462,7 +463,7 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(sta, "bytes_in",  (double)netif_hooks_get_sta_bytes_in());
     cJSON_AddNumberToObject(sta, "bytes_out", (double)netif_hooks_get_sta_bytes_out());
     uint16_t beacon_timeout = 0;
-    if (esp_wifi_get_inactive_time(WIFI_IF_STA, &beacon_timeout) == ESP_OK)
+    if (!coproc_skip(COPROC_INACTIVE_TIME) && esp_wifi_get_inactive_time(WIFI_IF_STA, &beacon_timeout) == ESP_OK)
         cJSON_AddNumberToObject(sta, "beacon_timeout_s", beacon_timeout);   /* as the driver holds it */
     {
         char lan[LAN_NAME_MAX + 1];
@@ -554,7 +555,9 @@ static esp_err_t status_handler(httpd_req_t *req)
      * interface object since it's a single radio setting. */
     {
         int8_t live_pwr = 0;
-        if (esp_wifi_get_max_tx_power(&live_pwr) == ESP_OK) {
+        esp_err_t pwr_err = coproc_skip(COPROC_MAX_TX_POWER) ? ESP_ERR_NOT_SUPPORTED : esp_wifi_get_max_tx_power(&live_pwr);
+        coproc_result(COPROC_MAX_TX_POWER, pwr_err);
+        if (pwr_err == ESP_OK) {
             cJSON_AddNumberToObject(root, "tx_power", live_pwr);
         }
     }
@@ -2829,7 +2832,9 @@ static esp_err_t dhcp_kick_handler(httpd_req_t *req)
              * works for the common case but the API is the canonical
              * source. */
             uint16_t aid = 0;
-            if (esp_wifi_ap_get_sta_aid(target_mac, &aid) == ESP_OK && aid > 0) {
+            esp_err_t aid_err = coproc_skip(COPROC_STA_AID) ? ESP_ERR_NOT_SUPPORTED : esp_wifi_ap_get_sta_aid(target_mac, &aid);
+            coproc_result(COPROC_STA_AID, aid_err);
+            if (aid_err == ESP_OK && aid > 0) {
                 matched_aid = aid;
             }
             break;
@@ -3259,8 +3264,10 @@ static esp_err_t mac_deny_save_handler(httpd_req_t *req)
             for (int i = 0; i < sl.num; i++) {
                 if (mac_deny_is_blocked(sl.sta[i].mac)) {
                     uint16_t aid = 0;
-                    if (esp_wifi_ap_get_sta_aid(sl.sta[i].mac, &aid) == ESP_OK
-                        && aid > 0) {
+                    esp_err_t aid_err = coproc_skip(COPROC_STA_AID) ? ESP_ERR_NOT_SUPPORTED
+                                                                    : esp_wifi_ap_get_sta_aid(sl.sta[i].mac, &aid);
+                    coproc_result(COPROC_STA_AID, aid_err);
+                    if (aid_err == ESP_OK && aid > 0) {
                         esp_wifi_deauth_sta(aid);
                     }
                 }
@@ -4328,7 +4335,9 @@ static esp_err_t system_handler(httpd_req_t *req)
      * unless the operator changed it without a reboot. */
     {
         int8_t live_pwr = 0;
-        if (esp_wifi_get_max_tx_power(&live_pwr) == ESP_OK) {
+        esp_err_t pwr_err = coproc_skip(COPROC_MAX_TX_POWER) ? ESP_ERR_NOT_SUPPORTED : esp_wifi_get_max_tx_power(&live_pwr);
+        coproc_result(COPROC_MAX_TX_POWER, pwr_err);
+        if (pwr_err == ESP_OK) {
             cJSON_AddNumberToObject(root, "tx_power", live_pwr);
         }
         uint8_t nvs_pwr = 0;
@@ -4772,7 +4781,9 @@ static esp_err_t coproc_get_handler(httpd_req_t *req)
 {
     if (require_auth(req) != ESP_OK) return ESP_FAIL;
     esp_hosted_coprocessor_fwver_t v = {0};
-    bool known = esp_hosted_get_coprocessor_fwversion(&v) == ESP_OK && (v.major1 || v.minor1 || v.patch1);
+    esp_err_t ver_err = coproc_skip(COPROC_FW_VERSION) ? ESP_ERR_NOT_SUPPORTED : esp_hosted_get_coprocessor_fwversion(&v);
+    coproc_result(COPROC_FW_VERSION, ver_err);
+    bool known = ver_err == ESP_OK && (v.major1 || v.minor1 || v.patch1);
     char resp[160];
     snprintf(resp, sizeof resp,
              "{\"supported\":true,\"known\":%s,\"version\":\"%u.%u.%u\",\"host\":\"%d.%d.%d\"}",
@@ -4843,7 +4854,7 @@ static esp_err_t coproc_ota_handler(httpd_req_t *req)
     if (err == ESP_OK) {
         /* Firmware 2.6+ waits for activate; older ones switch at end. */
         esp_hosted_coprocessor_fwver_t v = {0};
-        if (esp_hosted_get_coprocessor_fwversion(&v) == ESP_OK &&
+        if (!coproc_skip(COPROC_FW_VERSION) && esp_hosted_get_coprocessor_fwversion(&v) == ESP_OK &&
             (v.major1 > 2 || (v.major1 == 2 && v.minor1 > 5))) {
             esp_err_t a = esp_hosted_slave_ota_activate();
             if (a != ESP_OK) ESP_LOGW(TAG, "co-processor OTA activate: %s", esp_err_to_name(a));

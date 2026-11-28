@@ -145,6 +145,15 @@ W rpc_core: Timeout waiting for Resp for [0x145](Req_WifiSetInactiveTime)
 ```
 
 The setup access point still works with it, but some Wi-Fi requests time out.
+From mr8 the gateway notices this at boot (one 5-second wait) and stops
+sending the requests the old C6 does not answer; the console then shows
+`coproc: old ESP32-C6 firmware: requests it does not answer are skipped`.
+With the old C6:
+
+- the station beacon timeout keeps the C6's default instead of 15 s;
+- the web UI shows no TX power, beacon timeout or C6 version;
+- WPA2-Enterprise and power saving may not work.
+
 Update the C6 from the gateway itself; no extra cable or programmer is
 needed:
 
@@ -234,6 +243,10 @@ Files: `sdkconfig.defaults.esp32p4` (ESP-IDF applies it after
   co-processor (ESP32-C6)**. Wybierz plik i kliknij **Update co-processor &
   reboot**. Przesyłanie trwa około minuty, potem oba układy się restartują.
   Bez programatora i dodatkowych kabli.
+- **Ze starym C6** (od mr8) bramka po jednym 5-sekundowym oczekiwaniu przy
+  starcie przestaje wysyłać zapytania, na które C6 nie odpowiada. Panel nie
+  zwalnia, ale nie pokazuje mocy nadajnika ani wersji C6, a WPA2-Enterprise i
+  oszczędzanie energii mogą nie działać.
 - **Nazwa sieci i przycisk:** P4 nie ma własnego adresu MAC Wi-Fi, więc
   końcówka nazwy `RecoveryGateway-Setup-XXXX` pochodzi z adresu MAC samego
   P4. Przycisk BOOT to na tej płytce GPIO35.

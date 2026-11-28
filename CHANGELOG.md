@@ -35,6 +35,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed (And137 fork)
 
+- ESP32-P4 with the factory ESP32-C6 firmware (mr8): the first RPC timeout at
+  boot marks the C6 as legacy; requests it lacks (beacon timeout, firmware
+  version) are then skipped, and TX power, station AID and power-save
+  requests that time out are skipped until restart, so the web UI no longer
+  waits 5 s per request (`main/coproc_compat.c`).
 - ESP32-P4 first boot (mr7): ESP-Hosted SDIO buffers in PSRAM (boot loop on
   "mempool create failed"); setup SSID, `.local` name and MQTT id from the
   P4's base MAC (it has no Wi-Fi MAC: "Setup-0000"); BOOT button on GPIO35.

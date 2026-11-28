@@ -16,6 +16,7 @@
 */
 #include <string.h>
 #include "runtime_metrics.h"
+#include "coproc_compat.h"
 #include "homelab_ops.h"
 #include "microlink.h"
 #include "ap_policy.h"
@@ -1511,6 +1512,7 @@ void app_main(void)
      * 15 s rides such pauses through; a router that is really gone is noticed
      * 9 s later, and a deauthentication still ends the association at once. */
     esp_err_t beacon_err = esp_wifi_set_inactive_time(WIFI_IF_STA, WIFI_STA_BEACON_TIMEOUT_S);
+    coproc_result(COPROC_INACTIVE_TIME, beacon_err);   /* And137 fork: detects old ESP32-C6 firmware */
     if (beacon_err != ESP_OK)
         ESP_LOGW(TAG_STA, "beacon timeout %d s not set: %s", WIFI_STA_BEACON_TIMEOUT_S, esp_err_to_name(beacon_err));
 
