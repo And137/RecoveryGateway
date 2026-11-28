@@ -727,6 +727,12 @@ static int sdlog_vprintf(const char *fmt, va_list args)
 
 static esp_err_t mount_card(void)
 {
+#if CONFIG_IDF_TARGET_ESP32P4
+    /* And137 fork: on the ESP32-P4 the SDMMC host's slot 1 carries the Wi-Fi
+     * co-processor (ESP-Hosted over SDIO); never take it for a log card. */
+    ESP_LOGW(TAG, "microSD log not available on ESP32-P4 builds");
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
     esp_vfs_fat_sdmmc_mount_config_t mount_cfg = {
         .format_if_mount_failed = false,
         .max_files = 4,

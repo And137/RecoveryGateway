@@ -21,14 +21,27 @@ set(EXTRA_COMPONENT_DIRS
 # tracked defaults explicit as well: otherwise some PlatformIO/CMake cache
 # combinations regenerate sdkconfig.<env> from Kconfig defaults (10 sockets)
 # and silently discard the network-service budget in sdkconfig.defaults.
-set(SDKCONFIG_DEFAULTS "${CMAKE_SOURCE_DIR}/sdkconfig.defaults" CACHE STRING
+# And137 fork: ESP-IDF also applies sdkconfig.defaults.<target> after it (the
+# ESP32-P4 settings live in sdkconfig.defaults.esp32p4). A board variant can
+# add one more file with -DTSR_SDKCONFIG_EXTRA=<file> (tools/build_p4.sh).
+set(_tsr_defaults "${CMAKE_SOURCE_DIR}/sdkconfig.defaults")
+if(TSR_SDKCONFIG_EXTRA)
+    list(APPEND _tsr_defaults "${CMAKE_SOURCE_DIR}/${TSR_SDKCONFIG_EXTRA}")
+endif()
+set(SDKCONFIG_DEFAULTS "${_tsr_defaults}" CACHE STRING
     "Project sdkconfig defaults" FORCE)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
+# And137 fork: a separate component lock per target, so that an ESP32-P4 build
+# does not rewrite the ESP32-S3 dependencies.lock.
+if(IDF_TARGET AND NOT IDF_TARGET STREQUAL "esp32s3")
+    idf_build_set_property(DEPENDENCIES_LOCK "${CMAKE_SOURCE_DIR}/dependencies.lock.${IDF_TARGET}")
+endif()
+
 # PROJECT_VER lands in the esp_app_desc_t struct so the running firmware
 # can report its version via the OTA APIs and the web UI's Status page.
-set(PROJECT_VER "3.1.0-mr5")   # And137 fork build: upstream 3.1.0 + multicast relay
+set(PROJECT_VER "3.1.0-mr6")   # And137 fork build: upstream 3.1.0 + multicast relay
 # The migration bridge (env esp32-s3-bridge, CONFIG_TSR_MIGRATION_BRIDGE) is a
 # 2.x-line release so that 2.x updaters install it like any other update.
 set(TSR_BRIDGE_VER "2.1.0")

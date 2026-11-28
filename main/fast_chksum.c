@@ -20,8 +20,20 @@ static const char *TAG = "fast_chksum";
 
 /* fast_chksum_xtensa.S: the plain sum of nhalf 16-bit words at p, with
  * the vector unit (PIE) or the scalar zero-overhead loop. */
+#if defined(__XTENSA__)
 uint32_t tsr_csum_halfwords(const void *p, uint32_t nhalf);
 uint32_t tsr_csum_halfwords_pie(const void *p, uint32_t nhalf);
+#else
+/* And137 fork: portable C loop for RISC-V targets (ESP32-P4); fc_check()
+ * still compares it with lwIP before it is used. */
+static uint32_t tsr_csum_halfwords(const void *p, uint32_t nhalf)
+{
+    const uint16_t *w = (const uint16_t *)p;
+    uint32_t sum = 0;
+    while (nhalf--) sum += *w++;
+    return sum;
+}
+#endif
 /* The loop in use; chosen by fc_check() on the device. */
 static uint32_t (*s_halfwords)(const void *p, uint32_t nhalf) = tsr_csum_halfwords;
 
@@ -166,7 +178,11 @@ static int fc_check(void)
     IP_ADDR4(&src, 100, 64 | (r & 0x3f), (r >> 8) & 0xff, (r >> 16) & 0xff);
     IP_ADDR4(&dst, 192, 168, (r >> 24) & 0xff, 7);
     static const struct { uint32_t (*fn)(const void *, uint32_t); const char *name; } loops[] = {
+#if defined(__XTENSA__)
         {tsr_csum_halfwords_pie, "xtensa-pie"}, {tsr_csum_halfwords, "xtensa"}};
+#else
+        {tsr_csum_halfwords, "c"}};
+#endif
     int state = -1;
     for (unsigned k = 0; k < sizeof loops / sizeof loops[0]; k++) {
         s_halfwords = loops[k].fn;

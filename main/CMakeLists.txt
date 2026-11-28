@@ -65,6 +65,17 @@ endif()
 if(CONFIG_TSR_DDNS)
     list(APPEND _tsr_optional "ddns.c")
 endif()
+# And137 fork: target-specific sources and dependencies. The ESP32-P4 has no
+# radio of its own; its Wi-Fi runs on an ESP32-C6 over SDIO (ESP-Hosted), and
+# esp_wifi_remote provides the esp_wifi API on top of it.
+set(_tsr_target_srcs "")
+set(_tsr_target_reqs "")
+if(IDF_TARGET STREQUAL "esp32s3")
+    list(APPEND _tsr_target_srcs "fast_chksum_xtensa.S")
+endif()
+if(IDF_TARGET STREQUAL "esp32p4")
+    list(APPEND _tsr_target_reqs espressif__esp_wifi_remote espressif__esp_hosted)
+endif()
 idf_component_register(SRCS "main.c" ${_tsr_optional}
                             "ap_policy.c"
                             "log_capture.c"
@@ -118,7 +129,7 @@ idf_component_register(SRCS "main.c" ${_tsr_optional}
                             "tailnet_input.c"
                             "perf_hooks.c"
                             "fast_chksum.c"
-                            "fast_chksum_xtensa.S"
+                            ${_tsr_target_srcs}
                             "tailnet_reassembly.c"
                             "mac_deny.c"
                             "reset_history.c"
@@ -144,7 +155,8 @@ idf_component_register(SRCS "main.c" ${_tsr_optional}
                                   espressif__usb
                                   esp_http_client
                                   esp_eth esp_driver_spi esp_driver_gpio esp_driver_uart
-                                  esp_driver_tsens
+                                  esp_driver_tsens esp_ringbuf
+                                  ${_tsr_target_reqs}
                     INCLUDE_DIRS "."
                     LDFRAGMENTS "freertos_queue_iram.lf" "usb_flash.lf")
 

@@ -1,0 +1,6 @@
+# And137 fork: ESP32-P4 chip revision v1.x (older ESP32-P4-Nano boards).
+# Applied after sdkconfig.defaults.esp32p4 by tools/build_p4.sh v1. This image
+# does not start on a v3.x chip, and the v3 image does not start on a v1.x chip.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_360=y

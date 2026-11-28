@@ -5095,6 +5095,7 @@ static esp_err_t system_diag_handler(httpd_req_t *req)
             case CHIP_ESP32C3:  model = "ESP32-C3"; break;
             case CHIP_ESP32H2:  model = "ESP32-H2"; break;
             case CHIP_ESP32C6:  model = "ESP32-C6"; break;
+            case CHIP_ESP32P4:  model = "ESP32-P4"; break;
             default: break;
         }
         cJSON_AddStringToObject(c, "model",    model);
@@ -5159,7 +5160,12 @@ static esp_err_t system_diag_handler(httpd_req_t *req)
             cJSON_AddNumberToObject(ca, "x25519_calls", x25519_calls);
             extern int x25519_mul_status(void);   /* 2 PIE, 1 Xtensa product in use, -1 C, 0 not checked yet */
             extern int x25519_sqr_pie(void);
+#if defined(__XTENSA__)
             extern volatile uint32_t x25519_mul_cycles[6];
+#else
+            /* And137 fork: measured only by the Xtensa products (ESP32-S3). */
+            static const uint32_t x25519_mul_cycles[6] = {0};
+#endif
             extern int x25519_mulred_status(void);
             extern volatile uint32_t x25519_control_cycles_last, x25519_control_calls;
             /* control plane (Noise, DISCO, DERP boxes): same implementation, timed apart */

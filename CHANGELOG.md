@@ -16,6 +16,15 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - "Bridge groups on the same port" switch for the relay (mr2).
 - Online updates come from And137/RecoveryGateway first; version `3.1.0-mr2`,
   where `-mr<N>` sorts above the same upstream version (mr2).
+- Experimental ESP32-P4 image for the Waveshare ESP32-P4-Nano (mr6, untested
+  on hardware): Wi-Fi and AP through the ESP32-C6 (esp_wifi_remote +
+  ESP-Hosted 2.13 over SDIO), the built-in Ethernet port as uplink (EMAC +
+  IP101), separate images for chip revisions v3.x and v1.x (assets
+  `firmware-p4.bin` / `firmware-p4v1.bin`), portable C instead of the Xtensa
+  checksum loop, no microSD log. Built with `tools/build_p4.sh`; see
+  [docs/ESP32-P4.md](docs/ESP32-P4.md).
+- The online updater checks the image's chip and revision range before
+  erasing the inactive slot (mr6).
 - Experimental `env:esp32-s3-r2` for ESP32-S3 with 2 MB quad PSRAM (mr3, mr5)
   **withdrawn**: the web UI ran, but the board restarted when the tunnel came
   up. Kept on branch `experimental/r2-4mb` until it can be tested on hardware.

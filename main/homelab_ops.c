@@ -17,7 +17,9 @@
 #include "health_monitor.h"
 #include "eth_uplink.h"
 #include "uplink_services.h"
-#if CONFIG_ETH_SPI_ETHERNET_W5500
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && CONFIG_IDF_TARGET_ESP32P4 && CONFIG_ETH_USE_ESP32_EMAC
+#define ETH_MANIFEST_SUMMARY "builtin-emac-conditional"   /* And137 fork: ESP32-P4 */
+#elif CONFIG_ETH_SPI_ETHERNET_W5500
 #define ETH_MANIFEST_SUMMARY "w5500-spi-conditional"
 #else
 #define ETH_MANIFEST_SUMMARY "not-compiled"

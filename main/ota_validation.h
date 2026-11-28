@@ -18,7 +18,17 @@
  * (firmware-<lang>.bin, firmware-eth.bin) belong to the 4 MB layout and are
  * never offered to this firmware. */
 #ifndef OTA_ASSET
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && CONFIG_IDF_TARGET_ESP32P4
+/* And137 fork: ESP32-P4 images have their own release assets, one per chip
+ * revision line (a v3.x image does not start on a v1.x chip and vice versa). */
+#if defined(CONFIG_ESP32P4_SELECTS_REV_LESS_V3) && CONFIG_ESP32P4_SELECTS_REV_LESS_V3
+#define OTA_ASSET "firmware-p4v1.bin"
+#else
+#define OTA_ASSET "firmware-p4.bin"
+#endif
+#else
 #define OTA_ASSET "firmware.bin"
+#endif
 #endif
 
 /* Repository rename bridge. The releases API is requested with redirects

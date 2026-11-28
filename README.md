@@ -36,7 +36,8 @@ Tailscale to use Wake-on-LAN or the backup uplinks.
 > [multicast relay between gateways](docs/MULTICAST-RELAY.md) for Meshtastic's
 > UDP mesh over the Tailnet, on top of RecoveryGateway 3.1.0. Step-by-step setup:
 > [Meshtastic with two gateways](docs/MESHTASTIC-TWO-GATEWAYS.md). Builds of this
-> fork: [Releases](../../releases). Upstream project:
+> fork: [Releases](../../releases). Experimental, untested image for the
+> [ESP32-P4 (Waveshare ESP32-P4-Nano)](docs/ESP32-P4.md). Upstream project:
 > <https://github.com/Mattboxx/RecoveryGateway>.
 
 ## What you can do

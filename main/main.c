@@ -1260,6 +1260,15 @@ void app_main(void)
              * real culprit is deeper. Record up to 10 frames in a loop so the
              * signature is actually debuggable from local Diagnostics. */
             char crash_info[256];
+#if defined(__riscv)
+            /* And137 fork: the RISC-V summary (ESP32-P4) carries registers,
+             * not a frame list; record the return address and trap cause. */
+            snprintf(crash_info, sizeof(crash_info),
+                     "task=%s pc=0x%08lx ra=0x%08lx cause=0x%lx tval=0x%08lx",
+                     sum->exc_task, (unsigned long)sum->exc_pc,
+                     (unsigned long)sum->ex_info.ra, (unsigned long)sum->ex_info.mcause,
+                     (unsigned long)sum->ex_info.mtval);
+#else
             const uint32_t *bt = sum->exc_bt_info.bt;
             int bt_n = sum->exc_bt_info.depth;
             if (bt_n > 10) bt_n = 10;
@@ -1270,6 +1279,7 @@ void app_main(void)
                 off += snprintf(crash_info + off, sizeof(crash_info) - off,
                                 "%s0x%08lx", i ? "," : "", (unsigned long)bt[i]);
             }
+#endif
             ESP_LOGE("crashlog", "*** LAST PANIC: %s ***", crash_info);
             nvs_handle_t ch;
             if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &ch) == ESP_OK) {

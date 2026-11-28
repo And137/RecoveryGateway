@@ -21,7 +21,7 @@ typedef struct {
     bool     active;          /* the fast path is in use */
     uint32_t cycles_fast;     /* 1,400-byte checksum, fast path (self-test) */
     uint32_t cycles_lwip;     /* the same buffer, lwIP's function */
-    const char *impl;         /* "xtensa-pie", "xtensa" or "lwip" */
+    const char *impl;         /* "xtensa-pie", "xtensa", "c" or "lwip" */
 } fast_chksum_status_t;
 
 void fast_chksum_status(fast_chksum_status_t *out);

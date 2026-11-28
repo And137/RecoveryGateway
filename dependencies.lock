@@ -71,6 +71,6 @@ direct_dependencies:
 - espressif/w5500
 - espressif/wiznet_common
 - idf
-manifest_hash: dcdb240f3125564dee64e853c612c30385b5f29ca8c25d517bcaaccf20b1c588
+manifest_hash: 115ae50db5b5846f5b69abd14e33dd95e717b5c402903ddb9035d187f6e87055
 target: esp32s3
 version: 3.0.0

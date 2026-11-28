@@ -1,0 +1,35 @@
+# And137 fork: ESP32-P4 settings, applied by ESP-IDF after sdkconfig.defaults
+# when IDF_TARGET=esp32p4. Reference board: Waveshare ESP32-P4-Nano
+# (ESP32-P4NRW32: 32 MB PSRAM in package, 16 MB flash, ESP32-C6-MINI-1 on
+# SDIO, IP101GRI Ethernet PHY). Build with tools/build_p4.sh.
+
+# Flash: 16 MB on the board; the standard 8 MB partition table is used as is.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+
+# PSRAM in the package (hex mode at 200 MHz).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_SPEED_200M=y
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
+# The P4 console is on UART0 (USB-UART bridge on the board).
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+
+# Wi-Fi through the ESP32-C6 (ESP-Hosted over SDIO, 4-bit, slot 1). Pins of
+# the Waveshare ESP32-P4-Nano, same as the ESP32-P4-Function-EV-Board:
+# CLK 18, CMD 19, D0..D3 14..17, C6 reset GPIO54.
+CONFIG_ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD=y
+CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
+CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+CONFIG_ESP_HOSTED_SDIO_4_BIT_BUS=y
+CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=54
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+CONFIG_ESP_WIFI_REMOTE_LIBRARY_HOSTED=y
+
+# Built-in Ethernet (EMAC + IP101 PHY) for a wired uplink.
+CONFIG_ETH_USE_ESP32_EMAC=y
+
+# No SPI Ethernet or cellular PPP on this board.
+CONFIG_ETH_SPI_ETHERNET_W5500=n

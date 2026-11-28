@@ -31,11 +31,27 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if CONFIG_ETH_SPI_ETHERNET_W5500
+/* And137 fork: ESP32-P4 boards such as the Waveshare ESP32-P4-Nano have a
+ * built-in Ethernet MAC with an IP101 PHY. It takes the place of the W5500
+ * ("SPI") transport; the SPI pin settings are then ignored. */
+#if defined(CONFIG_IDF_TARGET_ESP32P4) && CONFIG_IDF_TARGET_ESP32P4 &&     defined(CONFIG_ETH_USE_ESP32_EMAC) && CONFIG_ETH_USE_ESP32_EMAC
+#define TSR_ETH_BUILTIN 1
+#else
+#define TSR_ETH_BUILTIN 0
+#endif
+#if defined(CONFIG_ETH_SPI_ETHERNET_W5500) && CONFIG_ETH_SPI_ETHERNET_W5500 && !TSR_ETH_BUILTIN
+#define TSR_ETH_W5500 1
+#else
+#define TSR_ETH_W5500 0
+#endif
+#define TSR_ETH_WIRED (TSR_ETH_W5500 || TSR_ETH_BUILTIN)
+#if TSR_ETH_WIRED
 #include "esp_eth.h"
+#include "driver/gpio.h"
+#endif
+#if TSR_ETH_W5500
 #include "esp_eth_mac_w5500.h"
 #include "esp_eth_phy_w5500.h"
-#include "driver/gpio.h"
 #include "driver/spi_master.h"
 #endif
 
@@ -122,7 +138,7 @@ static struct netif *s_lwip;           /* read in TCP/IP context only after star
 static eth_selector_t s_selector;      /* TCP/IP context only */
 static esp_netif_t *s_netif;
 static atomic_bool s_selected_eth;  /* last applied choice; drives listener rebinding */
-#if CONFIG_ETH_SPI_ETHERNET_W5500
+#if TSR_ETH_WIRED
 static esp_eth_handle_t s_handle;
 #endif
 
@@ -261,7 +277,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
     bool lost = false;
-#if CONFIG_ETH_SPI_ETHERNET_W5500
+#if TSR_ETH_WIRED
     if (base == ETH_EVENT && (id == ETHERNET_EVENT_CONNECTED || id == ETHERNET_EVENT_DISCONNECTED)) {
         bool up = id == ETHERNET_EVENT_CONNECTED;
         lost = !up;
@@ -289,7 +305,7 @@ void eth_uplink_wifi_changed(void) { apply_choice(); }
 
 static esp_err_t apply_static(esp_netif_t *netif, const eth_config_t *c);
 
-#if CONFIG_ETH_SPI_ETHERNET_W5500
+#if TSR_ETH_WIRED
 static esp_err_t subscribe_w5500_events(void)
 {
     esp_event_handler_instance_t eth_events;
@@ -300,7 +316,51 @@ static esp_err_t subscribe_w5500_events(void)
     if (err != ESP_OK) esp_event_handler_instance_unregister(ETH_EVENT, ESP_EVENT_ANY_ID, eth_events);
     return err;
 }
+#endif
 
+#if TSR_ETH_BUILTIN
+/* Built-in EMAC, RMII with the PHY's 50 MHz clock on GPIO50, MDC 31, MDIO 52
+ * (ESP-IDF's ESP32-P4 defaults, same as the Waveshare ESP32-P4-Nano), IP101
+ * at PHY address 1 with its reset on GPIO51. The generic IEEE 802.3 PHY
+ * driver covers link and auto-negotiation. */
+static esp_err_t start_builtin(const eth_config_t *c)
+{
+    eth_mac_config_t mac_config = ETH_MAC_DEFAULT_CONFIG();
+    eth_esp32_emac_config_t emac = ETH_ESP32_EMAC_DEFAULT_CONFIG();
+    eth_phy_config_t phy_config = ETH_PHY_DEFAULT_CONFIG();
+    phy_config.phy_addr = 1;
+    phy_config.reset_gpio_num = 51;
+    esp_eth_mac_t *mac = esp_eth_mac_new_esp32(&emac, &mac_config);
+    esp_eth_phy_t *phy = mac ? esp_eth_phy_new_generic(&phy_config) : NULL;
+    esp_eth_handle_t handle = NULL;
+    esp_eth_netif_glue_handle_t glue = NULL;
+    esp_eth_config_t config = ETH_DEFAULT_CONFIG(mac, phy);
+    esp_err_t err = mac && phy ? esp_eth_driver_install(&config, &handle) : ESP_ERR_NO_MEM;
+    if (err != ESP_OK) goto fail;
+    esp_netif_config_t netif_config = ESP_NETIF_DEFAULT_ETH();
+    s_netif = esp_netif_new(&netif_config);
+    if (!s_netif) {err = ESP_ERR_NO_MEM; goto fail_driver;}
+    glue = esp_eth_new_netif_glue(handle);
+    if (!glue) {err = ESP_ERR_NO_MEM; goto fail_netif;}
+    if ((err = esp_netif_attach(s_netif, glue)) != ESP_OK) goto fail_netif;
+    if ((err = apply_static(s_netif, c)) != ESP_OK) goto fail_netif;
+    if ((err = subscribe_w5500_events()) != ESP_OK) goto fail_netif;
+    s_handle = handle;  /* started by eth_uplink_start() after the ACL hooks */
+    return ESP_OK;
+fail_netif:
+    if (glue) esp_eth_del_netif_glue(glue);
+    esp_netif_destroy(s_netif);
+    s_netif = NULL;
+fail_driver:
+    esp_eth_driver_uninstall(handle);
+fail:
+    if (phy) phy->del(phy);
+    if (mac) mac->del(mac);
+    return err;
+}
+#endif
+
+#if TSR_ETH_W5500
 static esp_err_t start_w5500(const eth_config_t *c)
 {
     esp_err_t err = gpio_install_isr_service(0);
@@ -483,7 +543,7 @@ void eth_uplink_init(void)
     ensure_lock();
     load(&s_saved);
     s_running = s_saved;
-#if CONFIG_ETH_SPI_ETHERNET_W5500
+#if TSR_ETH_WIRED
     s_status.compiled = true;
 #endif
     s_status.enabled_at_boot = s_running.enabled;
@@ -503,8 +563,12 @@ void eth_uplink_init(void)
 #endif
         return;
     }
-#if CONFIG_ETH_SPI_ETHERNET_W5500
+#if TSR_ETH_WIRED
+#if TSR_ETH_BUILTIN
+    esp_err_t err = start_builtin(&s_running);
+#else
     esp_err_t err = start_w5500(&s_running);
+#endif
     if (err != ESP_OK) {
         char text[64];
         snprintf(text, sizeof text, "driver start failed: %s", esp_err_to_name(err));
@@ -540,7 +604,7 @@ void eth_uplink_start(void)
         return;
     }
 #endif
-#if CONFIG_ETH_SPI_ETHERNET_W5500
+#if TSR_ETH_WIRED
     if (!s_handle) return;
     /* Fail closed: without the ACL hooks the interface never carries traffic. */
     if (!netif_hooks_eth_ready()) {set_error("not started: firewall hooks unavailable"); return;}
@@ -683,6 +747,7 @@ static cJSON *config_json(const eth_config_t *c)
     cJSON_AddBoolToObject(o, "enabled", c->enabled);
     cJSON_AddStringToObject(o, "transport", c->transport == ETH_TRANSPORT_USB ? "usb" : "spi");
     cJSON_AddStringToObject(o, "chip", "w5500");
+    cJSON_AddBoolToObject(o, "builtin", TSR_ETH_BUILTIN);   /* And137 fork: P4 EMAC, pins ignored */
     cJSON_AddNumberToObject(o, "spi_host", c->spi_host == 1 ? 2 : 3);
     cJSON_AddNumberToObject(o, "spi_mhz", c->spi_mhz);
     cJSON_AddNumberToObject(o, "sclk", c->sclk); cJSON_AddNumberToObject(o, "mosi", c->mosi);

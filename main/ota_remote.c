@@ -24,6 +24,7 @@
 #include "uplink_services.h"
 #include "esp_netif.h"
 #include "esp_ota_ops.h"
+#include "hal/efuse_hal.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -216,7 +217,12 @@ static bool image_matches(const unsigned char *data, size_t length, const char *
     memcpy(&app, data + sizeof header + sizeof(esp_image_segment_header_t), sizeof app);
     const esp_app_desc_t *running = esp_app_get_description();
     const char *expected = tag[0] == 'v' ? tag + 1 : tag;
-    return header.magic == ESP_IMAGE_HEADER_MAGIC && header.chip_id == ESP_CHIP_ID_ESP32S3 &&
+    /* And137 fork: the image must be built for this chip and its revision
+     * range must include the running chip (ESP32-P4 v1.x vs v3.x). */
+    unsigned chip_rev = efuse_hal_chip_revision();
+    if (chip_rev < header.min_chip_rev_full ||
+        (header.max_chip_rev_full != 0xffff && chip_rev > header.max_chip_rev_full)) return false;
+    return header.magic == ESP_IMAGE_HEADER_MAGIC && header.chip_id == CONFIG_IDF_FIRMWARE_CHIP_ID &&
            app.magic_word == ESP_APP_DESC_MAGIC_WORD && memchr(app.version, 0, sizeof app.version) &&
            memchr(app.project_name, 0, sizeof app.project_name) && running &&
            !strcmp(app.project_name, running->project_name) && !strcmp(app.version, expected);
