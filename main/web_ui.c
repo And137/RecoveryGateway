@@ -96,6 +96,12 @@
 #include "esp_flash.h"
 #include "esp_partition.h"
 #include "esp_ota_ops.h"
+#if CONFIG_IDF_TARGET_ESP32P4
+#include "esp_hosted.h"
+#include "esp_hosted_ota.h"
+#include "esp_hosted_host_fw_ver.h"
+#include "esp_app_format.h"
+#endif
 #include "esp_mac.h"
 #include "esp_psram.h"
 #include "esp_core_dump.h"
@@ -4756,6 +4762,113 @@ static const httpd_uri_t uri_system_ota = {
     .uri = "/api/system/ota", .method = HTTP_POST, .handler = system_ota_upload_handler,
 };
 
+#if CONFIG_IDF_TARGET_ESP32P4
+/* And137 fork, ESP32-P4: the Wi-Fi co-processor (ESP32-C6) runs ESP-Hosted
+ * slave firmware. Boards ship with an old one (it reports 0.0.0) that times
+ * out on some RPCs, so the web UI can replace it: the uploaded
+ * network_adapter.bin (ESP-Hosted slave for the ESP32-C6) goes to the C6
+ * through ESP-Hosted's OTA RPCs, then both chips restart. */
+static esp_err_t coproc_get_handler(httpd_req_t *req)
+{
+    if (require_auth(req) != ESP_OK) return ESP_FAIL;
+    esp_hosted_coprocessor_fwver_t v = {0};
+    bool known = esp_hosted_get_coprocessor_fwversion(&v) == ESP_OK && (v.major1 || v.minor1 || v.patch1);
+    char resp[160];
+    snprintf(resp, sizeof resp,
+             "{\"supported\":true,\"known\":%s,\"version\":\"%u.%u.%u\",\"host\":\"%d.%d.%d\"}",
+             known ? "true" : "false", (unsigned)v.major1, (unsigned)v.minor1, (unsigned)v.patch1,
+             ESP_HOSTED_VERSION_MAJOR_1, ESP_HOSTED_VERSION_MINOR_1, ESP_HOSTED_VERSION_PATCH_1);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, resp);
+}
+
+static esp_err_t coproc_fail(httpd_req_t *req, const char *status, const char *text)
+{
+    httpd_resp_set_status(req, status);
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, text);
+    return ESP_FAIL;
+}
+
+#define COPROC_CHUNK 1400u
+#define COPROC_MAX_IMAGE (1920u * 1024u)   /* one ESP-Hosted slave OTA slot */
+
+static esp_err_t coproc_ota_handler(httpd_req_t *req)
+{
+    if (require_password_session(req) != ESP_OK) return ESP_FAIL;
+    size_t total = req->content_len;
+    if (total < sizeof(esp_image_header_t) + 1024u || total > COPROC_MAX_IMAGE)
+        return coproc_fail(req, "400 Bad Request", "Not an ESP32-C6 firmware image (size)");
+    uint8_t *buf = heap_caps_malloc(COPROC_CHUNK, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!buf) buf = malloc(COPROC_CHUNK);
+    if (!buf) return coproc_fail(req, "503 Service Unavailable", "Out of memory");
+    /* First chunk: check the image header before touching the C6. */
+    size_t got = 0;
+    while (got < COPROC_CHUNK && got < total) {
+        int r = httpd_req_recv(req, (char *)buf + got, COPROC_CHUNK - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (r <= 0) { free(buf); return ESP_FAIL; }
+        got += (size_t)r;
+    }
+    esp_image_header_t hdr;
+    esp_app_desc_t app;
+    memcpy(&hdr, buf, sizeof hdr);
+    memcpy(&app, buf + sizeof hdr + sizeof(esp_image_segment_header_t), sizeof app);
+    if (hdr.magic != ESP_IMAGE_HEADER_MAGIC || hdr.chip_id != ESP_CHIP_ID_ESP32C6 ||
+        app.magic_word != ESP_APP_DESC_MAGIC_WORD || strncmp(app.project_name, "network_adapter", sizeof app.project_name)) {
+        free(buf);
+        return coproc_fail(req, "400 Bad Request",
+                           "Not an ESP32-C6 firmware image: use network_adapter-esp32c6.bin from the release");
+    }
+    TaskHandle_t reboot;
+    if (reserve_restart(req, &reboot) != ESP_OK) { free(buf); return ESP_FAIL; }
+    ESP_LOGW(TAG, "co-processor OTA: %u bytes, version %.32s", (unsigned)total, app.version);
+    esp_err_t err = esp_hosted_slave_ota_begin();
+    size_t sent = 0;
+    if (err == ESP_OK) {
+        err = esp_hosted_slave_ota_write(buf, got);
+        sent = got;
+    }
+    while (err == ESP_OK && sent < total) {
+        size_t want = total - sent < COPROC_CHUNK ? total - sent : COPROC_CHUNK;
+        int r = httpd_req_recv(req, (char *)buf, want);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (r <= 0) { err = ESP_FAIL; break; }
+        err = esp_hosted_slave_ota_write(buf, (uint32_t)r);
+        sent += (size_t)r;
+    }
+    free(buf);
+    if (err == ESP_OK) err = esp_hosted_slave_ota_end();
+    if (err == ESP_OK) {
+        /* Firmware 2.6+ waits for activate; older ones switch at end. */
+        esp_hosted_coprocessor_fwver_t v = {0};
+        if (esp_hosted_get_coprocessor_fwversion(&v) == ESP_OK &&
+            (v.major1 > 2 || (v.major1 == 2 && v.minor1 > 5))) {
+            esp_err_t a = esp_hosted_slave_ota_activate();
+            if (a != ESP_OK) ESP_LOGW(TAG, "co-processor OTA activate: %s", esp_err_to_name(a));
+        }
+    }
+    ESP_LOGW(TAG, "co-processor OTA %s (%u of %u bytes)", err == ESP_OK ? "done" : esp_err_to_name(err),
+             (unsigned)sent, (unsigned)total);
+    char resp[96];
+    if (err == ESP_OK) snprintf(resp, sizeof resp, "{\"ok\":true}");
+    else snprintf(resp, sizeof resp, "{\"ok\":false,\"reason\":\"%s\"}", esp_err_to_name(err));
+    httpd_resp_set_type(req, "application/json");
+    if (err != ESP_OK) httpd_resp_set_status(req, "500 Internal Server Error");
+    esp_err_t response = httpd_resp_sendstr(req, resp);
+    /* Restart either way: after a failed transfer the C6 link state is unknown. */
+    xTaskNotify(reboot, WEB_RESTART_COMMIT, eSetValueWithOverwrite);
+    return err == ESP_OK ? response : ESP_FAIL;
+}
+static const httpd_uri_t uri_coproc_get = {
+    .uri = "/api/coproc", .method = HTTP_GET, .handler = coproc_get_handler,
+};
+static const httpd_uri_t uri_coproc_ota = {
+    .uri = "/api/coproc/ota", .method = HTTP_POST, .handler = coproc_ota_handler,
+};
+#endif
+
 static esp_err_t updates_get_handler(httpd_req_t *req)
 {
     if (require_auth(req) != ESP_OK) return ESP_FAIL;
@@ -6792,6 +6905,10 @@ esp_err_t web_ui_init(void)
     reg_uri(server, &uri_system_restart);
     reg_uri(server, &uri_system_factory_reset);
     admin_ready &= reg_uri(server, &uri_system_ota) == ESP_OK;
+#if CONFIG_IDF_TARGET_ESP32P4
+    reg_uri(server, &uri_coproc_get);
+    reg_uri(server, &uri_coproc_ota);
+#endif
     reg_uri(server, &uri_updates_get);
     reg_uri(server, &uri_updates_save);
     reg_uri(server, &uri_updates_check);

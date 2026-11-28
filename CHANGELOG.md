@@ -25,11 +25,19 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   [docs/ESP32-P4.md](docs/ESP32-P4.md).
 - The online updater checks the image's chip and revision range before
   erasing the inactive slot (mr6).
+- ESP32-P4: update the ESP32-C6 co-processor from the web UI (System →
+  Firmware → Wi-Fi co-processor; `/api/coproc`, `/api/coproc/ota`) with
+  `network_adapter-esp32c6.bin` (ESP-Hosted 2.13.1 slave, built by
+  `tools/build_p4.sh c6`, attached to the release) (mr7).
 - Experimental `env:esp32-s3-r2` for ESP32-S3 with 2 MB quad PSRAM (mr3, mr5)
   **withdrawn**: the web UI ran, but the board restarted when the tunnel came
   up. Kept on branch `experimental/r2-4mb` until it can be tested on hardware.
 
 ### Fixed (And137 fork)
+
+- ESP32-P4 first boot (mr7): ESP-Hosted SDIO buffers in PSRAM (boot loop on
+  "mempool create failed"); setup SSID, `.local` name and MQTT id from the
+  P4's base MAC (it has no Wi-Fi MAC: "Setup-0000"); BOOT button on GPIO35.
 
 - TCP between a peer's subnet route and the AP subnet (for example the
   Meshtastic app at 192.168.1.x connecting to a node at 192.168.4.x through

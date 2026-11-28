@@ -134,14 +134,46 @@ IP101.
 With Ethernet as the uplink, the ESP32-C6 can still run the access point for
 the Meshtastic nodes.
 
+## Updating the ESP32-C6
+
+The ESP32-C6 on the first test board ran an old ESP-Hosted firmware. The
+console shows it at boot:
+
+```text
+W transport: Version mismatch: Host [2.13.0] > Co-proc [0.0.0] ==> Upgrade co-proc to avoid RPC timeouts
+W rpc_core: Timeout waiting for Resp for [0x145](Req_WifiSetInactiveTime)
+```
+
+The setup access point still works with it, but some Wi-Fi requests time out.
+Update the C6 from the gateway itself; no extra cable or programmer is
+needed:
+
+1. Download `network_adapter-esp32c6.bin` from the same release as the
+   gateway firmware. It is ESP-Hosted 2.13.1 built for the ESP32-C6 over
+   SDIO, the version the P4 image expects (Apache-2.0, Espressif).
+2. Finish the first-boot setup and sign in with the password.
+3. System → Firmware → **Wi-Fi co-processor (ESP32-C6)** shows the running
+   version ("old / unknown" for the factory firmware). Choose the file and
+   press **Update co-processor & reboot**.
+4. The transfer takes about a minute. The gateway checks that the file is an
+   ESP32-C6 `network_adapter` image before it sends anything to the C6. Both
+   chips restart afterwards.
+5. After the restart, the boot log no longer shows the version mismatch, and
+   the card shows 2.13.1.
+
+The card exists only in ESP32-P4 images.
+
 ## Known risks
 
-- **The ESP32-C6 firmware.** Waveshare ships the C6 with an ESP-Hosted slave
-  firmware. If its version does not work with ESP-Hosted 2.13 on the P4,
-  Wi-Fi does not start: the console shows ESP-Hosted errors, and the web UI is
-  reachable only over Ethernet. The C6 then needs a newer ESP-Hosted slave
-  firmware (from Espressif's `esp-hosted-mcu` project, target `esp32c6`).
-  This fork cannot update the C6 yet.
+- **The ESP32-C6 update.** It uses ESP-Hosted's own update protocol, which
+  Espressif recommends for these boards, but it has not been tried on this
+  board yet. If the C6 does not come back after the update, the web UI is
+  still reachable over Ethernet. The C6 can then be reflashed only through
+  its serial pins.
+- **Names and the BOOT button.** The P4 has no Wi-Fi MAC of its own, so the
+  setup network name (`RecoveryGateway-Setup-XXXX`), the `.local` name and
+  the MQTT id are derived from the P4's base MAC. The BOOT button used during
+  setup is GPIO35 on this board, not GPIO0 as on the S3.
 - **Not available:** the microSD log. Its controller slot carries the
   ESP32-C6 link on this board, so the P4 image never mounts a card.
 - **Untested features:** the USB uplinks and the power-save settings.
@@ -157,6 +189,7 @@ fork has a script that drives ESP-IDF 6.1 directly:
 ```sh
 tools/build_p4.sh v3      # chip revision v3.x
 tools/build_p4.sh v1      # chip revision v1.x
+tools/build_p4.sh c6      # ESP32-C6 co-processor firmware (after v3 or v1)
 ```
 
 It uses an ESP-IDF 6.1 shell when `IDF_PATH` is set. Otherwise it uses the
@@ -194,8 +227,15 @@ Files: `sdkconfig.defaults.esp32p4` (ESP-IDF applies it after
 - **Ethernet:** Network → Ethernet, włącz i wybierz SPI (W5500). Na tej
   płytce ta opcja obsługuje wbudowane gniazdo, a pola pinów są pomijane.
   Restart.
-- **Największe ryzyko:** fabryczne oprogramowanie ESP32-C6. Jeśli nie
-  współpracuje z ESP-Hosted 2.13, Wi-Fi nie wstanie, a panel będzie dostępny
-  tylko przez Ethernet.
+- **Aktualizacja ESP32-C6:** fabryczne oprogramowanie C6 jest stare (log
+  pokazuje `Co-proc [0.0.0]` i timeouty RPC). Pobierz
+  `network_adapter-esp32c6.bin` z tego samego wydania. Po pierwszej
+  konfiguracji zaloguj się hasłem i przejdź do System → Firmware → **Wi-Fi
+  co-processor (ESP32-C6)**. Wybierz plik i kliknij **Update co-processor &
+  reboot**. Przesyłanie trwa około minuty, potem oba układy się restartują.
+  Bez programatora i dodatkowych kabli.
+- **Nazwa sieci i przycisk:** P4 nie ma własnego adresu MAC Wi-Fi, więc
+  końcówka nazwy `RecoveryGateway-Setup-XXXX` pochodzi z adresu MAC samego
+  P4. Przycisk BOOT to na tej płytce GPIO35.
 - **Wyniki testów** mile widziane: czy startuje, czy działa Wi-Fi i czy
   zestawia się tunel.

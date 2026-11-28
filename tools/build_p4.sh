@@ -10,6 +10,9 @@
 #   v1            ESP32-P4 chip revision v1.x (older boards); the two images
 #                 are not interchangeable. Check the board with
 #                 `esptool --chip esp32p4 -p <PORT> chip-id`.
+#   c6            ESP-Hosted slave firmware for the board's ESP32-C6 (SDIO),
+#                 the same ESP-Hosted version as the P4 image. Needs a v3 or
+#                 v1 build first (it fetches the esp_hosted component).
 #
 # The pinned PlatformIO platform (espressif32 7.1.3) cannot build the P4, so
 # this script drives ESP-IDF's CMake build directly. It uses an ESP-IDF 6.1
@@ -24,7 +27,8 @@ build="${2:-${TMPDIR:-${TEMP:-/tmp}}/rg-p4-${variant}}"
 case "$variant" in
   v3) extra="" ;;
   v1) extra="sdkconfig.defaults.esp32p4-rev1" ;;
-  *) echo "usage: $0 [v3|v1] [build-dir]" >&2; exit 2 ;;
+  c6) extra="" ;;
+  *) echo "usage: $0 [v3|v1|c6] [build-dir]" >&2; exit 2 ;;
 esac
 
 win() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
@@ -52,6 +56,20 @@ else
   python_exe="$(command -v python)"
 fi
 export ESP_IDF_VERSION="${ESP_IDF_VERSION:-6.1}"
+
+if [ "$variant" = c6 ]; then
+  hosted="$root/managed_components/espressif__esp_hosted"
+  [ -d "$hosted/slave" ] || { echo "Build v3 or v1 first: $hosted is missing" >&2; exit 1; }
+  # The slave project reads ../common, so build a copy of the whole component.
+  src="$build/src"
+  [ -d "$src/slave" ] || { mkdir -p "$src" && cp -r "$hosted/slave" "$hosted/common" "$src/"; }
+  [ -f "$build/out/build.ninja" ] || cmake -G Ninja -S "$(win "$src/slave")" -B "$(win "$build/out")"       -DIDF_TARGET=esp32c6 -DSDKCONFIG="$(win "$build/out")/sdkconfig" -DPYTHON="$python_exe" -DPYTHON_DEPS_CHECKED=1
+  ninja -C "$(win "$build/out")"
+  mkdir -p "$build/release"
+  cp "$build/out/network_adapter.bin" "$build/release/network_adapter-esp32c6.bin"
+  ls -l "$build/release"
+  exit 0
+fi
 
 cfg=(-G Ninja -S "$(win "$root")" -B "$(win "$build")" -DIDF_TARGET=esp32p4
      -DSDKCONFIG="$(win "$build")/sdkconfig" -DPYTHON="$python_exe" -DPYTHON_DEPS_CHECKED=1)

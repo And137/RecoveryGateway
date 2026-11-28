@@ -3,6 +3,7 @@
  * and LICENSE-EXCEPTION.md. */
 /* MQTT status/command bridge with native Home Assistant discovery. */
 #include "mqtt_integration.h"
+#include "wifi_mac.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -128,7 +129,7 @@ static void config_defaults(mqtt_integration_config_t *config)
     config->broker_watchdog_timeout_seconds = 300;
     strlcpy(config->discovery_prefix, "homeassistant", sizeof config->discovery_prefix);
     uint8_t mac[6] = {0};
-    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    tsr_wifi_mac(mac, ESP_MAC_WIFI_STA);
     snprintf(s_device_id, sizeof s_device_id, "esp32_router_%02x%02x%02x",
              mac[3], mac[4], mac[5]);
     snprintf(config->base_topic, sizeof config->base_topic, "esp32-router/%02x%02x%02x",

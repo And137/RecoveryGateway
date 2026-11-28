@@ -1,6 +1,7 @@
 /* First-boot setup: access point, captive portal, pairing and HTTP API.
  * SPDX-License-Identifier: GPL-3.0-only */
 #include "first_boot.h"
+#include "wifi_mac.h"
 #include "first_boot_core.h"
 
 #include <stdio.h>
@@ -41,7 +42,11 @@
 int ml_x25519(unsigned char out[32], const unsigned char scalar[32], const unsigned char base[32], int clamp);
 
 #define TAG "first_boot"
+#if CONFIG_IDF_TARGET_ESP32P4
+#define FB_BUTTON_GPIO GPIO_NUM_35     /* And137 fork: BOOT button on ESP32-P4 boards (ESP32-P4-Nano) */
+#else
 #define FB_BUTTON_GPIO GPIO_NUM_0      /* BOOT button on ESP32-S3 DevKit boards */
+#endif
 #define FB_BODY_MAX 4096
 /* The watcher logs through the console/capture hooks (vfprintf), which needed
  * more than the original 3 KiB: a real board overflowed it on a BOOT press.
@@ -106,7 +111,7 @@ static const fb_crypto_t s_crypto = { fb_random, fb_x25519, fb_sha256, fb_gcm_op
 static void mac_suffix(char out[5])
 {
     uint8_t mac[6] = {0};
-    (void)esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+    (void)tsr_wifi_mac(mac, ESP_MAC_WIFI_SOFTAP);
     snprintf(out, 5, "%02X%02X", mac[4], mac[5]);
 }
 

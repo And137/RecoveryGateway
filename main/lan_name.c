@@ -1,6 +1,7 @@
 /* Per-board LAN name and mDNS responder (lwIP apps/mdns, uplink only).
  * SPDX-License-Identifier: GPL-3.0-only */
 #include "lan_name.h"
+#include "wifi_mac.h"
 
 #include <ctype.h>
 #include <stdbool.h>
@@ -46,7 +47,7 @@ void lan_name_from(const char *configured, const uint8_t ap_mac[6], char *out, s
 void lan_name_get(char *out, size_t cap)
 {
     uint8_t mac[6] = {0};
-    (void)esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+    (void)tsr_wifi_mac(mac, ESP_MAC_WIFI_SOFTAP);
     char *saved = nvs_param_get_str("hostname");
     lan_name_from(saved, mac, out, cap);
     free(saved);
@@ -60,7 +61,7 @@ static bool s_initialized;
 void lan_name_default(char *out, size_t cap)
 {
     uint8_t mac[6] = {0};
-    (void)esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+    (void)tsr_wifi_mac(mac, ESP_MAC_WIFI_SOFTAP);
     lan_name_from(NULL, mac, out, cap);
 }
 

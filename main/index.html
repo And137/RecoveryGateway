@@ -4520,6 +4520,31 @@
         </div>
       </div>
 
+      <!-- And137 fork: ESP32-P4 builds only (hidden unless /api/coproc answers). -->
+      <div class="card" id="coproc-card" style="display:none;">
+        <div class="card-header"><div class="card-header-left"><span class="card-title">Wi-Fi co-processor (ESP32-C6)</span></div><span class="badge badge-neutral" id="coproc-version">—</span></div>
+        <div class="card-body">
+          <p class="form-hint" id="coproc-text">On ESP32-P4 boards the Wi-Fi radio is a separate ESP32-C6 running ESP-Hosted firmware.</p>
+          <div class="form-group">
+            <label class="form-label" for="coproc-file">Co-processor firmware (network_adapter-esp32c6.bin)</label>
+            <input type="file" id="coproc-file" accept=".bin,application/octet-stream">
+            <span class="form-hint">Use the file from the same release as this firmware. The transfer runs over the internal link to the ESP32-C6 and takes about a minute; keep the device powered. Both chips restart afterwards.</span>
+          </div>
+          <div class="form-group" id="coproc-progress-wrap" style="display:none;">
+            <div style="background:var(--bg-subtle); border-radius:var(--radius-sm); height:0.5rem; overflow:hidden;">
+              <div id="coproc-progress" style="background:var(--accent); height:100%; width:0%; transition:width 0.2s;"></div>
+            </div>
+            <span class="form-hint mono" id="coproc-progress-text">0%</span>
+          </div>
+        </div>
+        <div class="form-footer">
+          <span class="form-footer-hint">Needs a password-backed session.</span>
+          <div class="form-footer-actions">
+            <button class="btn btn-primary btn-md" id="coproc-upload" disabled>Update co-processor &amp; reboot</button>
+          </div>
+        </div>
+      </div>
+
       </div>
 
       <div class="subpage" data-sub="backup" role="tabpanel" aria-label="Backup &amp; reset">
@@ -11538,6 +11563,64 @@
         txt.textContent = 'Upload not confirmed — check the running version before retrying.';
         btn.disabled = false; btn.textContent = 'Upload & reboot';
         showToast('error', 'Flash failed', 'connection error', 6000);
+      };
+      xhr.send(f);
+    });
+
+    /* And137 fork: ESP32-C6 co-processor firmware (ESP32-P4 builds only). */
+    var s_coprocLoaded = false;
+    function loadCoproc() {
+      fetch('/api/coproc', {credentials: 'same-origin', cache: 'no-store'}).then(function (r) {
+        if (r.status === 404) { s_coprocLoaded = true; return null; }
+        return r.ok ? r.json() : null;
+      }).then(function (d) {
+        if (!d || !d.supported) return;
+        s_coprocLoaded = true;
+        document.getElementById('coproc-card').style.display = '';
+        document.getElementById('coproc-version').textContent = d.known ? d.version : 'old / unknown';
+        document.getElementById('coproc-text').textContent = d.known
+          ? 'ESP32-C6 runs ESP-Hosted ' + d.version + '; this firmware expects ' + d.host + '.'
+          : 'ESP32-C6 runs an old ESP-Hosted firmware that does not report its version; this firmware expects ' + d.host + '. Updating it is recommended.';
+      }).catch(function () {});
+    }
+    setInterval(function () { if (onPage('system') && !s_coprocLoaded) loadCoproc(); }, 5000);
+    document.getElementById('coproc-file').addEventListener('change', function () {
+      document.getElementById('coproc-upload').disabled = !(this.files && this.files[0]);
+    });
+    document.getElementById('coproc-upload').addEventListener('click', function () {
+      var f = document.getElementById('coproc-file').files[0];
+      if (!f) return;
+      if (!confirm('Send ' + f.name + ' (' + f.size + ' B) to the ESP32-C6 and reboot?')) return;
+      var btn = this; btn.disabled = true; btn.textContent = 'Updating…';
+      var wrap = document.getElementById('coproc-progress-wrap');
+      var bar  = document.getElementById('coproc-progress');
+      var txt  = document.getElementById('coproc-progress-text');
+      wrap.style.display = ''; bar.style.width = '0%'; txt.textContent = 'Sending file…';
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/coproc/ota');
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.addEventListener('progress', function (e) {
+        if (!e.lengthComputable) return;
+        var pct = Math.floor(e.loaded * 100 / e.total);
+        bar.style.width = pct + '%';
+        txt.textContent = pct < 100 ? pct + '% sent  (' + e.loaded + ' / ' + e.total + ')' :
+          'File sent — waiting for the ESP32-C6…';
+      });
+      xhr.onload = function () {
+        if (xhr.status === 200) {
+          bar.style.width = '100%'; txt.textContent = 'Done — device rebooting…';
+          showToast('success', 'Co-processor updated', 'Both chips are restarting.', 8000);
+          kickToLoginAfterReboot(15000);
+        } else {
+          txt.textContent = 'Update not confirmed — the device restarts; check the co-processor version afterwards.';
+          btn.disabled = false; btn.textContent = 'Update co-processor & reboot';
+          showToast('error', 'Co-processor update failed', 'HTTP ' + xhr.status + ' — ' + (xhr.responseText || ''), 10000);
+        }
+      };
+      xhr.onerror = function () {
+        txt.textContent = 'Update not confirmed — check the co-processor version after the restart.';
+        btn.disabled = false; btn.textContent = 'Update co-processor & reboot';
+        showToast('error', 'Co-processor update failed', 'connection error', 6000);
       };
       xhr.send(f);
     });
