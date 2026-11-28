@@ -96,8 +96,10 @@ esptool --chip esp32p4 -p <PORT> --baud 460800 write-flash \
 RESET, for example `python -m serial.tools.miniterm <PORT> 115200` (pyserial
 comes with esptool) or PuTTY. Keep the log of the first 30 seconds:
 
-- lines from ESP-Hosted (tags such as `H_`, `transport`, `sdio`, `rpc`) show
-  whether the P4 reaches the ESP32-C6;
+- `p4heap` lines report free memory before ESP-Hosted starts and when the
+  gateway's code starts;
+- lines from ESP-Hosted (tags such as `H_`, `transport`, `sdio`, `rpc`, `HS_MP`)
+  show whether the P4 reaches the ESP32-C6;
 - the setup code is printed there as well.
 
 If `RecoveryGateway-Setup-XXXX` appears, Wi-Fi through the C6 works. If it

@@ -1199,8 +1199,27 @@ static void confirm_ota_startup(esp_err_t admin_start)
     else ESP_LOGW("ota", "Could not confirm OTA image: %s", esp_err_to_name(confirmed));
 }
 
+#if CONFIG_IDF_TARGET_ESP32P4
+/* And137 fork, ESP32-P4 bring-up: report the heap before ESP-Hosted's own
+ * constructor (default priority) allocates its SDIO buffers, and again when
+ * app_main starts, so a failed start shows what memory was left. */
+static void p4_heap_report(const char *when)
+{
+    const uint32_t dma = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT;
+    ESP_EARLY_LOGW("p4heap", "%s: internal DMA free %u largest %u, internal free %u, PSRAM free %u largest %u",
+                   when, (unsigned)heap_caps_get_free_size(dma), (unsigned)heap_caps_get_largest_free_block(dma),
+                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+}
+static void __attribute__((constructor(101))) p4_heap_report_early(void) { p4_heap_report("before ESP-Hosted"); }
+#endif
+
 void app_main(void)
 {
+#if CONFIG_IDF_TARGET_ESP32P4
+    p4_heap_report("app_main");
+#endif
     boot_timeline_mark(BOOT_TL_APP_MAIN);
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());

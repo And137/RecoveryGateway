@@ -27,6 +27,10 @@ CONFIG_ESP_HOSTED_SDIO_4_BIT_BUS=y
 CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=54
 CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
 CONFIG_ESP_WIFI_REMOTE_LIBRARY_HOSTED=y
+# SDIO transport buffers in DMA-capable PSRAM (the P4's DMA reaches PSRAM).
+# Without it the first test board stopped at boot: "HS_MP: mempool create
+# failed: no mem" (internal DMA RAM), then a watchdog reset loop.
+CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
 
 # Built-in Ethernet (EMAC + IP101 PHY) for a wired uplink.
 CONFIG_ETH_USE_ESP32_EMAC=y
