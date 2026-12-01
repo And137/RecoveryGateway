@@ -2983,7 +2983,7 @@
               <select class="input" id="mrelay-iface"><option value="uplink">Uplink (the network this gateway joins)</option><option value="ap">Gateway Wi-Fi (AP)</option></select>
               <span class="form-hint">Where the devices are. Only one: listening on both would relay the gateway's own networks to each other.</span></div>
             <div class="form-group"><label class="form-label" for="mrelay-peers">Peer gateways</label><input class="input mono" id="mrelay-peers" placeholder="100.64.0.2, 100.64.0.3" autocomplete="off">
-              <span class="form-hint">Tailnet IPv4 addresses of the other gateways, up to 4.</span></div>
+              <span class="form-hint">Tailnet IPv4 addresses of the other gateways, up to 4. With the Bluetooth bridge for a Meshtastic node (BLE image) this may stay empty.</span></div>
             <div class="form-group"><label class="form-label" for="mrelay-groups">Groups</label><input class="input mono" id="mrelay-groups" placeholder="224.0.0.69:4403, 239.0.0.69:4403" autocomplete="off">
               <span class="form-hint">Multicast address and port, up to 4, comma-separated. Groups on the same port are bridged to each other. Meshtastic: <code>224.0.0.69:4403, 239.0.0.69:4403</code> (older and stock firmware use 224, current FW+ 239).</span></div>
             <div class="form-group"><label class="form-label" for="mrelay-port">Tunnel port</label><input class="input mono" id="mrelay-port" type="number" min="1" max="65535" placeholder="4430">
@@ -2999,6 +2999,29 @@
         <div class="form-footer">
           <span class="form-footer-hint">The LAN sees the gateway as the sender of relayed datagrams.</span>
           <div class="form-footer-actions"><button class="btn btn-primary btn-md" id="mrelay-save" type="button" disabled>Save</button></div>
+        </div>
+      </div>
+      <div class="card mt-4" id="bleb-card" hidden>
+        <div class="card-header"><div class="card-header-left"><span class="card-title">Meshtastic node over Bluetooth</span></div><span class="badge badge-neutral" id="bleb-badge">Off</span></div>
+        <div class="card-body">
+          <p class="form-hint">Connects over Bluetooth to one nRF52 Meshtastic node running a FW+137 <code>_bleudp</code> firmware variant and puts its mesh traffic on <code>239.0.0.69:4403</code> / <code>224.0.0.69:4403</code> through the multicast relay above, as if the node had Wi-Fi. Turn the relay on with the group of port 4403; peer gateways are optional here. The node must be within Bluetooth range. While the gateway is connected, a phone cannot connect to the node over Bluetooth. Off by default; while off, Bluetooth stays off.</p>
+          <div class="check-group"><label><input type="checkbox" id="bleb-enabled"> Bridge a Meshtastic node over Bluetooth</label></div>
+          <div class="grid grid-cols-2">
+            <div class="form-group"><label class="form-label" for="bleb-address">Node address</label><input class="input mono" id="bleb-address" placeholder="empty = first node found" autocomplete="off">
+              <span class="form-hint">Bluetooth address like <code>AA:BB:CC:DD:EE:FF</code>, or empty to use the first node that offers the bridge.</span></div>
+            <div class="form-group"><label class="form-label" for="bleb-pin">Bluetooth PIN</label><input class="input mono" id="bleb-pin" inputmode="numeric" maxlength="6" placeholder="" autocomplete="off">
+              <span class="form-hint">The node's fixed PIN (Meshtastic: Bluetooth → Pairing mode "Fixed PIN"). Leave empty to keep the saved PIN.</span></div>
+          </div>
+          <div class="check-group"><label><input type="checkbox" id="bleb-nopin"> The node uses no PIN</label></div>
+          <div class="stat-row"><span class="stat-label">Node</span><span class="stat-value mono" id="bleb-node">—</span></div>
+          <div class="stat-row"><span class="stat-label">From the node</span><span class="stat-value mono" id="bleb-in">—</span></div>
+          <div class="stat-row"><span class="stat-label">To the node</span><span class="stat-value mono" id="bleb-out">—</span></div>
+          <div class="stat-row"><span class="stat-label">Dropped</span><span class="stat-value mono" id="bleb-drop">—</span></div>
+          <p class="form-hint" id="bleb-status" role="status">Loading…</p>
+        </div>
+        <div class="form-footer">
+          <span class="form-footer-hint">A changed address or PIN removes the saved pairing.</span>
+          <div class="form-footer-actions"><button class="btn btn-primary btn-md" id="bleb-save" type="button" disabled>Save</button></div>
         </div>
       </div>
       </div>
@@ -6381,7 +6404,7 @@
 
     function loadPageState(page) {
       if (page === 'status') { fetchStatus(); loadServiceGatewaySummary(); histUi.loadTrends(); statusExtras.load(); }
-      if (page === 'network') { loadNetwork(); loadServiceLeases(); loadEthernet(); loadCellular(); loadServiceWatch(); ddnsUi.load(); mrelayUi.load(); }
+      if (page === 'network') { loadNetwork(); loadServiceLeases(); loadEthernet(); loadCellular(); loadServiceWatch(); ddnsUi.load(); mrelayUi.load(); blebUi.load(); }
       if (page === 'tailscale') { loadTailscale(); loadTailnetNames(); }
       if (page === 'firewall') loadFirewall();
       if (page === 'automation') { loadWol(); loadMqtt(); loadNtfy(); ntUi.load(); }
@@ -7955,6 +7978,64 @@
           if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
           showToast('success', 'Multicast relay saved', '', 3000); setTimeout(load, 1500);
         } catch (e) { el('mrelay-status').textContent = 'Not saved: ' + e.message; btn.disabled = false; }
+      });
+      return {load: load};
+    })();
+    /* And137 fork: BLE bridge for a Meshtastic nRF52 node (esp32-s3-ble image only; 404 elsewhere). */
+    var blebUi = (function () {
+      function el(id) { return document.getElementById(id); }
+      var poll = null, savedPin = false;
+      function ago(s) { return s < 0 ? 'never' : s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
+      function load() {
+        clearTimeout(poll);
+        return apiFetch('/api/ble-bridge', {cache: 'no-store'}).then(function (r) {
+          if (r.status === 404) return null; if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
+        }).then(function (d) {
+          if (!d) { el('bleb-card').hidden = true; return; }
+          el('bleb-card').hidden = false; if (window.subnav) subnav.refresh();
+          if (el('bleb-save').disabled) {
+            el('bleb-enabled').checked = d.enabled; el('bleb-address').value = d.address; el('bleb-pin').value = '';
+            savedPin = d.pin_set;
+            el('bleb-nopin').checked = !d.pin_set; el('bleb-pin').placeholder = d.pin_set ? 'Saved — leave empty to keep' : '123456';
+          }
+          var b = el('bleb-badge');
+          b.textContent = !d.enabled ? 'Off' : d.connected ? 'Connected' : 'Waiting';
+          b.className = 'badge ' + (!d.enabled ? 'badge-neutral' : d.connected ? 'badge-success' : 'badge-warning');
+          el('bleb-node').textContent = d.node || '—';
+          el('bleb-in').textContent = d.from_node + ' · last ' + ago(d.last_from_node_ago_s);
+          el('bleb-out').textContent = d.to_node + ' · last ' + ago(d.last_to_node_ago_s);
+          el('bleb-drop').textContent = d.dropped + ', queue full ' + d.queue_full + ', connections ' + d.connects;
+          var text = d.enabled ? d.status + '.' : 'Off.';
+          if (d.enabled && !d.relay_ready) text += ' The multicast relay is off or has no group on port 4403: frames from the node are dropped.';
+          if (d.enabled && !d.connected && d.last_error) text += ' Last problem: ' + d.last_error + '.';
+          el('bleb-status').textContent = text;
+          if (d.enabled && onPage('network')) poll = setTimeout(load, 5000);
+        }).catch(function (e) { el('bleb-status').textContent = 'Unavailable: ' + e.message; });
+      }
+      el('bleb-enabled').addEventListener('change', function () { el('bleb-save').disabled = false; });
+      el('bleb-nopin').addEventListener('change', function () {
+        el('bleb-save').disabled = false;
+        if (this.checked) el('bleb-pin').value = ''; else el('bleb-pin').focus();
+      });
+      el('bleb-address').addEventListener('input', function () { el('bleb-save').disabled = false; });
+      el('bleb-pin').addEventListener('input', function () {
+        el('bleb-save').disabled = false;
+        if (this.value.trim()) el('bleb-nopin').checked = false;   /* typing a PIN means the node has one */
+      });
+      el('bleb-save').addEventListener('click', async function () {
+        var btn = this; btn.disabled = true;
+        var body = {enabled: el('bleb-enabled').checked, address: el('bleb-address').value.trim()};
+        var pin = el('bleb-pin').value.trim();
+        if (el('bleb-nopin').checked) body.pin = '';
+        else if (pin) body.pin = pin;
+        else if (!savedPin) { el('bleb-status').textContent = 'Not saved: type the PIN of the node (6 digits), or tick "The node uses no PIN".'; btn.disabled = false; el('bleb-pin').focus(); return; }
+        try {
+          var r = await apiFetch('/api/ble-bridge', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
+          showToast('success', 'Bluetooth bridge saved', '', 3000); setTimeout(load, 1500);
+        } catch (e) { el('bleb-status').textContent = 'Not saved: ' + e.message; btn.disabled = false; }
+        finally { el('bleb-pin').value = ''; }
       });
       return {load: load};
     })();

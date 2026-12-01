@@ -224,6 +224,76 @@ Fork release tags must be `v<upstream>-mr<N>` (optionally `-beta.N` and so on
 as a GitHub pre-release) with a `firmware.bin` asset. `-mr<N>` sorts above the
 same upstream version and below the next one.
 
+## Meshtastic nRF52 node over Bluetooth (BLE image, from 3.1.0-mr9)
+
+An nRF52 node (RAK4631, Pro-micro, Xiao nRF52840, RAK Killer) has no Wi-Fi,
+so it cannot use Meshtastic's UDP multicast. The separate **BLE image** of
+this fork connects to one such node over Bluetooth and does the UDP part for
+it: the node's mesh frames go to the groups of port 4403 on the gateway's
+local interface and, through the relay, to the peer gateways; frames heard
+there go back to the node. The frames stay encrypted; the gateway needs no
+channel keys.
+
+Needed:
+
+- On the node: a FW+137 firmware **`_bleudp` variant** (from build 1378;
+  version suffix `BnF`, `BRak`, `BXn` or `BRK2`). The standard FW+137 builds
+  do not offer the bridge.
+- On the node: **UDP enabled** in the network config. The bridge follows the
+  same switch that turns on UDP on an ESP32 node, and it is off by default.
+  In the Mesh+ 137 app: Settings → Bluetooth → *UDP over Bluetooth gateway*;
+  with the Meshtastic CLI: `meshtastic --set network.enabled_protocols 1`.
+  Saving restarts the node.
+- In the node's Bluetooth settings: pairing mode **Fixed PIN** (or No PIN).
+  A random PIN shown on a screen cannot be typed by the gateway. With No PIN,
+  tick *The node uses no PIN* on the gateway card.
+- On the gateway: the BLE image (`firmware-ble.bin`, `factory-8MB-ble.bin`).
+- The node within Bluetooth range of the gateway (a few metres, more with a
+  clear line of sight).
+
+Settings: Network → Internet.
+
+1. **Multicast relay:** on, with the group(s) of port 4403 (default
+   `224.0.0.69:4403, 239.0.0.69:4403`). In the BLE image the peer list may
+   stay empty: then the node is bridged to the local network only.
+2. **Meshtastic node over Bluetooth:** on; the node's address
+   (`AA:BB:CC:DD:EE:FF`, or empty for the first node offering the bridge) and
+   its fixed PIN. Saving a new address or PIN removes the old pairing.
+
+The card shows the node, frames in both directions and the last problem
+(for example a wrong PIN or a node without the bridge variant).
+
+One Bluetooth link: while the gateway is connected, a phone cannot connect
+to that node over Bluetooth; use another node, or turn the bridge off for a
+moment. Bluetooth and Wi-Fi share the ESP32-S3 radio; the gateway scans with
+a low duty cycle and only until it finds the node.
+
+Updates: the BLE image's online update downloads `firmware-ble.bin`, so it
+stays a BLE image. Installing `firmware.bin` by hand switches to the standard
+image (the bridge settings stay in NVS).
+
+### Standard or BLE image
+
+Use the BLE image only for an nRF52 node. Gateways with Wi-Fi nodes only
+(ESP32 nodes join the gateway's network directly) are better off with the
+standard image. Measured on an ESP32-S3 N16R8, 7 minutes after boot with
+Tailscale up; throughput is a 187 KB page of the web UI fetched over the
+gateway's access point:
+
+| | Standard | BLE, bridge off | BLE, bridge on |
+|---|---|---|---|
+| Free internal RAM | 108 KB | 100 KB | 76 KB |
+| Lowest since boot | 72 KB | 64 KB | 40 KB |
+| Wi-Fi throughput | 1.7 MB/s | 1.6 MB/s | 0.85 MB/s |
+| Image size (of the 3.5 MB slot) | 73 % | 80 % | 80 % |
+
+With the bridge off the BLE image starts no Bluetooth at all; it only keeps
+the controller code in internal RAM. With the bridge on, Bluetooth takes part
+of the radio time and the Wi-Fi runs with fewer receive buffers: plenty for
+Meshtastic, noticeable for heavy traffic of clients behind the gateway.
+
+The node sees the gateway as the Bluetooth device "Mesh gateway".
+
 ## Limits
 
 - IPv4 only; up to 4 peers and 4 groups; datagrams up to 1400 bytes.
@@ -238,7 +308,9 @@ same upstream version and below the next one.
 
 - `main/mesh_relay.c`, `main/mesh_relay.h`: the relay, its settings and the
   HTTP API.
-- `main/index.html`: the web card.
+- `main/ble_bridge.c`, `main/ble_bridge.h`: the Bluetooth bridge for an nRF52
+  node (BLE image, env `esp32-s3-ble`, `tools/ble_sdkconfig.py`).
+- `main/index.html`: the web cards.
 - `tools/test_mesh_relay.py`: host test of the parser, validation, frame
   format and duplicate window. Run it with `python tools/test_mesh_relay.py`
   (needs gcc).
@@ -271,6 +343,17 @@ W węzłach włącz Wi-Fi i **UDP broadcast**.
 - **Z zachowaniem ustawień:** w panelu System → Firmware → Manual upload
   wskaż `firmware.bin`, albo użyj esptool z 4 plikami (polecenie wyżej).
 - **Nowa płytka:** `erase-flash`, potem `factory-8MB.bin` pod 0x0.
+- **Węzeł nRF52 przez Bluetooth (od `3.1.0-mr9`):** osobny obraz BLE
+  (`firmware-ble.bin`) łączy się z jednym węzłem nRF52 z wariantem FW+137
+  `_bleudp` (od 1378) i robi za niego UDP. W węźle włącz UDP (w aplikacji
+  Mesh+ 137: Ustawienia → Bluetooth → *UDP przez bramkę Bluetooth*) i ustaw
+  Bluetooth na stały PIN. W bramce włącz przekaźnik z grupą portu 4403
+  (bramki mogą zostać puste) i kartę *Meshtastic node over Bluetooth* z
+  adresem węzła i PIN-em. Gdy bramka jest połączona, telefon nie połączy się
+  z tym węzłem przez Bluetooth.
+- **Który obraz:** standardowy dla bramek z samymi węzłami Wi-Fi (ESP32), BLE
+  tylko dla węzła nRF52. Włączony most zabiera około 30 KB pamięci
+  wewnętrznej i połowę przepustowości Wi-Fi (tabela wyżej).
 - **Aktualizacje:** od `3.1.0-mr2` System → Firmware sprawdza wydania tego
   forka, więc proponuje tylko wersje z przekaźnikiem. Automatyczne
   aktualizacje są domyślnie wyłączone. Wersję `mr1` trzeba raz zaktualizować

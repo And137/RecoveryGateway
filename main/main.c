@@ -70,6 +70,7 @@
 #include "layout_migration.h"
 #include "service_check.h"
 #include "wifi_networks.h"
+#include "esp_console.h"
 #include "wol.h"
 #include "mqtt_integration.h"
 #include "dhcp_reservations.h"
@@ -84,6 +85,7 @@
 #include "ddns.h"
 #endif
 #include "mesh_relay.h"
+#include "ble_bridge.h"
 #include "tailnet_names.h"
 #include "settings_snapshot.h"
 #include "reset_history.h"
@@ -1216,6 +1218,24 @@ static void p4_heap_report(const char *when)
 static void __attribute__((constructor(101))) p4_heap_report_early(void) { p4_heap_report("before ESP-Hosted"); }
 #endif
 
+static int cmd_sta_rename(int argc, char **argv)
+{
+    if (argc < 2 || argc > 3 || !argv[1][0] || strlen(argv[1]) > 32 || (argc == 3 && strlen(argv[2]) > 63)) {
+        puts("usage: sta_rename <ssid> [password] (ssid 1-32, password up to 63 characters)");
+        return 1;
+    }
+    wifi_network_t nets[WIFI_NETWORKS_MAX] = {0};
+    for (int i = 0; i < WIFI_NETWORKS_MAX; i++) (void)wifi_networks_get(i, &nets[i]);
+    if (!nets[0].valid || !nets[0].ssid[0]) {puts("no saved network 1; use set_sta"); return 1;}
+    strlcpy(nets[0].ssid, argv[1], sizeof nets[0].ssid);
+    if (argc == 3) strlcpy(nets[0].passwd, argv[2], sizeof nets[0].passwd);
+    esp_err_t err = wifi_networks_set_all(nets, WIFI_NETWORKS_MAX);
+    if (err == ESP_OK) puts(argc == 3 ? "network 1 renamed, new password saved: type restart"
+                                      : "network 1 renamed, password kept: type restart");
+    else printf("ERROR: %s%c", esp_err_to_name(err), 10);
+    return err == ESP_OK ? 0 : 1;
+}
+
 void app_main(void)
 {
 #if CONFIG_IDF_TARGET_ESP32P4
@@ -1242,6 +1262,12 @@ void app_main(void)
     boot_timeline_mark(BOOT_TL_NVS);
     microlink_json_memory_init();
     remove_legacy_outbound_settings();
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+    /* BLE bridge for a Meshtastic nRF52 node (off by default, then no Bluetooth).
+     * Before the Wi-Fi: the Bluetooth controller needs internal RAM that the
+     * Wi-Fi, Tailscale and TLS leave too fragmented later. */
+    ble_bridge_init();
+#endif
     ota_remote_init();
     layout_migration_init();   /* 2.x layout detection; the bridge may resume */
 
@@ -1442,7 +1468,11 @@ void app_main(void)
      * receive buffers instead of 24 (about 12.8 KB of internal RAM back; the
      * pre-2026-05-24 value, RX_BA_WIN 32 <= 2 x 16 still holds). Without a
      * USB connection the Wi-Fi configuration is exactly the usual one. */
-    wifi_rx_lean_for_usb = wifi_lean_rx_for_usb(cell_uplink_usb_configured() || eth_uplink_usb_configured(), &cfg);
+    bool wifi_lean = cell_uplink_usb_configured() || eth_uplink_usb_configured();
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+    wifi_lean = wifi_lean || ble_bridge_active();   /* the Bluetooth controller took internal RAM too */
+#endif
+    wifi_rx_lean_for_usb = wifi_lean_rx_for_usb(wifi_lean, &cfg);
     if (wifi_rx_lean_for_usb) ESP_LOGI(TAG_AP, "USB connection on: Wi-Fi static RX buffers %d", cfg.static_rx_buf_num);
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
 
@@ -1609,6 +1639,19 @@ void app_main(void)
      * subsystem the commands can poke is ready by the time the prompt
      * appears. Type `help` over `pio device monitor` / `idf.py monitor`. */
     cli_init();
+    {
+        /* And137 fork: `sta_rename <ssid>` renames saved network 1 and keeps its
+         * password. set_sta writes the legacy keys, which a saved network table
+         * overrides; this fixes a mistyped uplink name without the web UI (the
+         * AP is hard to join while the station keeps scanning for it). */
+        const esp_console_cmd_t sta_rename = {
+            .command = "sta_rename",
+            .help = "Rename saved uplink network 1; keeps its password unless one is given (reboot to apply)",
+            .hint = "<ssid> [password]",
+            .func = cmd_sta_rename,
+        };
+        (void)esp_console_cmd_register(&sta_rename);
+    }
 
     confirm_ota_startup(admin_start);
 }

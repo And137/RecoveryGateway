@@ -65,6 +65,12 @@ endif()
 if(CONFIG_TSR_DDNS)
     list(APPEND _tsr_optional "ddns.c")
 endif()
+# And137 fork: BLE bridge for a Meshtastic nRF52 node (env esp32-s3-ble).
+set(_tsr_ble_reqs "")
+if(CONFIG_TSR_BLE_MESH_BRIDGE)
+    list(APPEND _tsr_optional "ble_bridge.c")
+    list(APPEND _tsr_ble_reqs bt esp_coex)
+endif()
 # And137 fork: target-specific sources and dependencies. The ESP32-P4 has no
 # radio of its own; its Wi-Fi runs on an ESP32-C6 over SDIO (ESP-Hosted), and
 # esp_wifi_remote provides the esp_wifi API on top of it.
@@ -148,7 +154,7 @@ idf_component_register(SRCS "main.c" ${_tsr_optional}
                                   lwip microlink wpa_supplicant
                                   esp-tls mbedtls
                                   esp_http_server espressif__cjson esp_app_format
-                                  acl sdlog remote_console
+                                  acl sdlog remote_console console
                                   web_password net_diag dhcpserver
                                   espcoredump dns_relay snmp_agent cli task_reaper
                                   app_update spi_flash esp_partition esp_psram
@@ -158,6 +164,7 @@ idf_component_register(SRCS "main.c" ${_tsr_optional}
                                   esp_eth esp_driver_spi esp_driver_gpio esp_driver_uart
                                   esp_driver_tsens esp_ringbuf
                                   ${_tsr_target_reqs}
+                                  ${_tsr_ble_reqs}
                     INCLUDE_DIRS "."
                     LDFRAGMENTS "freertos_queue_iram.lf" "usb_flash.lf")
 

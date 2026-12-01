@@ -68,7 +68,11 @@ bool mesh_relay_config_valid(const mesh_relay_config_t *c, char *why, size_t cap
             if (c->groups[j].port == g->port && c->groups[j].group == g->group) {why_set(why, cap, "group listed twice"); return false;}
         groups++;
     }
+#if !CONFIG_TSR_BLE_MESH_BRIDGE
     if (c->enabled && !peers) {why_set(why, cap, "add at least one peer gateway"); return false;}
+#else
+    (void)peers;   /* the BLE build may run the relay for its nRF52 node alone (LAN <-> BLE) */
+#endif
     if (c->enabled && !groups) {why_set(why, cap, "add at least one group"); return false;}
     return true;
 }
@@ -236,6 +240,9 @@ int mesh_relay_port_owner(const mesh_relay_config_t *c, uint16_t port)
 
 #ifdef ESP_PLATFORM
 #include "eth_uplink.h"
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+#include "ble_bridge.h"
+#endif
 #include "json_guard.h"
 #include "task_reaper.h"
 #include "web_ui.h"
@@ -272,6 +279,10 @@ static atomic_uint s_generation;
 static atomic_bool s_running;
 static atomic_uint s_to_peers, s_from_peers, s_drop_dup, s_drop_peer, s_drop_group, s_drop_source, s_send_errors;
 static atomic_uint s_last_local_s, s_last_peer_s;
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+static atomic_uint s_ble_port, s_from_ble;
+uint16_t mesh_relay_ble_port(void) {return (uint16_t)atomic_load(&s_ble_port);}
+#endif
 static char s_status[MESH_RELAY_TEXT_LEN] = "Off";
 EXT_RAM_BSS_ATTR static uint8_t s_rx[MESH_RELAY_HEADER_LEN + MESH_RELAY_MAX_PAYLOAD + 1];
 EXT_RAM_BSS_ATTR static uint8_t s_tx[MESH_RELAY_HEADER_LEN + MESH_RELAY_MAX_PAYLOAD];
@@ -343,6 +354,7 @@ static bool local_address(uint8_t iface, esp_netif_ip_info_t *info)
 typedef struct {
     int group_fd[MESH_RELAY_MAX_GROUPS];
     int tunnel_fd;
+    int ble_fd;   /* loopback socket for frames from the BLE bridge, -1 without it */
     uint32_t local_ip, local_mask;
 } sockets_t;
 
@@ -350,6 +362,10 @@ static void close_all(sockets_t *s)
 {
     for (int i = 0; i < MESH_RELAY_MAX_GROUPS; i++) if (s->group_fd[i] >= 0) {close(s->group_fd[i]); s->group_fd[i] = -1;}
     if (s->tunnel_fd >= 0) {close(s->tunnel_fd); s->tunnel_fd = -1;}
+    if (s->ble_fd >= 0) {close(s->ble_fd); s->ble_fd = -1;}
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+    atomic_store(&s_ble_port, 0);
+#endif
     s->local_ip = s->local_mask = 0;
 }
 
@@ -386,6 +402,20 @@ static bool open_all(const mesh_relay_config_t *c, const esp_netif_ip_info_t *in
     }
     s->local_ip = info->ip.addr;
     s->local_mask = info->netmask.addr;
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+    /* Frames from the nRF52 node arrive on a loopback port the bridge sends to. */
+    if (mesh_relay_port_owner(c, MESH_RELAY_DEFAULT_PORT) >= 0) {
+        s->ble_fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = 0, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+        socklen_t alen = sizeof a;
+        if (s->ble_fd < 0 || bind(s->ble_fd, (struct sockaddr *)&a, sizeof a) != 0 ||
+            getsockname(s->ble_fd, (struct sockaddr *)&a, &alen) != 0) {
+            set_status("Cannot open the BLE bridge port%s", NULL);
+            return false;
+        }
+        atomic_store(&s_ble_port, ntohs(a.sin_port));
+    }
+#endif
     return true;
 }
 
@@ -404,6 +434,18 @@ static void emit_local(const mesh_relay_config_t *c, const sockets_t *s, int own
         if (c->groups[i].port != port) continue;
         struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = c->groups[i].group};
         if (sendto(s->group_fd[owner], data, len, 0, (struct sockaddr *)&to, sizeof to) < 0) atomic_fetch_add(&s_send_errors, 1);
+    }
+}
+
+static void to_peers(const mesh_relay_config_t *c, const sockets_t *s, uint32_t group, uint16_t port,
+                     const uint8_t *data, size_t n)
+{
+    size_t len = mesh_relay_encap(group, port, data, n, s_tx, sizeof s_tx);
+    for (int i = 0; len && i < MESH_RELAY_MAX_PEERS; i++) {
+        if (!c->peers[i]) continue;
+        struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(c->tunnel_port), .sin_addr.s_addr = c->peers[i]};
+        if (sendto(s->tunnel_fd, s_tx, len, 0, (struct sockaddr *)&to, sizeof to) < 0) atomic_fetch_add(&s_send_errors, 1);
+        else atomic_fetch_add(&s_to_peers, 1);
     }
 }
 
@@ -428,13 +470,10 @@ static void from_local(const mesh_relay_config_t *c, const sockets_t *s, int ind
      * IP_PKTINFO), so it goes to all of them; receivers drop the repeat by
      * packet id and the sender drops its own packet. */
     if (c->bridge && family_size(c, g->port) > 1) emit_local(c, s, index, s_rx, (size_t)n);
-    size_t len = mesh_relay_encap(g->group, g->port, s_rx, (size_t)n, s_tx, sizeof s_tx);
-    for (int i = 0; len && i < MESH_RELAY_MAX_PEERS; i++) {
-        if (!c->peers[i]) continue;
-        struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(c->tunnel_port), .sin_addr.s_addr = c->peers[i]};
-        if (sendto(s->tunnel_fd, s_tx, len, 0, (struct sockaddr *)&to, sizeof to) < 0) atomic_fetch_add(&s_send_errors, 1);
-        else atomic_fetch_add(&s_to_peers, 1);
-    }
+    to_peers(c, s, g->group, g->port, s_rx, (size_t)n);
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+    if (g->port == MESH_RELAY_DEFAULT_PORT) ble_bridge_send(s_rx, (size_t)n);
+#endif
     atomic_store(&s_last_local_s, now_s());
 }
 
@@ -461,8 +500,36 @@ static void from_peer(const mesh_relay_config_t *c, const sockets_t *s)
     unsigned errors = atomic_load(&s_send_errors);
     emit_local(c, s, index, payload, plen);
     if (atomic_load(&s_send_errors) == errors) atomic_fetch_add(&s_from_peers, 1);
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+    if (port == MESH_RELAY_DEFAULT_PORT) ble_bridge_send(payload, plen);
+#endif
     atomic_store(&s_last_peer_s, now_s());
 }
+
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+/* A frame from the nRF52 node: to the LAN groups of port 4403 and to the peers. */
+static void from_ble(const mesh_relay_config_t *c, const sockets_t *s)
+{
+    struct sockaddr_in from;
+    socklen_t flen = sizeof from;
+    int n = recvfrom(s->ble_fd, s_rx, sizeof s_rx, 0, (struct sockaddr *)&from, &flen);
+    if (n <= 0) return;
+    int owner = mesh_relay_port_owner(c, MESH_RELAY_DEFAULT_PORT);
+    if (from.sin_addr.s_addr != htonl(INADDR_LOOPBACK) || n > MESH_RELAY_MAX_PAYLOAD || owner < 0) {
+        atomic_fetch_add(&s_drop_source, 1);
+        return;
+    }
+    /* Recorded so the copy coming back from a peer is not sent again. */
+    if (mesh_relay_seen(&s_seen, mesh_relay_hash(MESH_RELAY_DEFAULT_PORT, s_rx, (size_t)n), now_ms())) {
+        atomic_fetch_add(&s_drop_dup, 1);
+        return;
+    }
+    emit_local(c, s, owner, s_rx, (size_t)n);
+    to_peers(c, s, c->groups[owner].group, MESH_RELAY_DEFAULT_PORT, s_rx, (size_t)n);
+    atomic_fetch_add(&s_from_ble, 1);
+    atomic_store(&s_last_local_s, now_s());
+}
+#endif
 
 static void worker(void *arg)
 {
@@ -470,6 +537,7 @@ static void worker(void *arg)
     sockets_t s;
     for (int i = 0; i < MESH_RELAY_MAX_GROUPS; i++) s.group_fd[i] = -1;
     s.tunnel_fd = -1;
+    s.ble_fd = -1;
     s.local_ip = s.local_mask = 0;
     unsigned generation = UINT32_MAX;
     mesh_relay_config_t c;
@@ -520,12 +588,16 @@ static void worker(void *arg)
         FD_SET(s.tunnel_fd, &rd);
         for (int i = 0; i < MESH_RELAY_MAX_GROUPS; i++)
             if (s.group_fd[i] >= 0) {FD_SET(s.group_fd[i], &rd); if (s.group_fd[i] > maxfd) maxfd = s.group_fd[i];}
+        if (s.ble_fd >= 0) {FD_SET(s.ble_fd, &rd); if (s.ble_fd > maxfd) maxfd = s.ble_fd;}
         struct timeval tv = {.tv_sec = 2, .tv_usec = 0};
         int ready = select(maxfd + 1, &rd, NULL, NULL, &tv);
         if (ready <= 0) continue;
         if (FD_ISSET(s.tunnel_fd, &rd)) from_peer(&c, &s);
         for (int i = 0; i < MESH_RELAY_MAX_GROUPS; i++)
             if (s.group_fd[i] >= 0 && FD_ISSET(s.group_fd[i], &rd)) from_local(&c, &s, i);
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+        if (s.ble_fd >= 0 && FD_ISSET(s.ble_fd, &rd)) from_ble(&c, &s);
+#endif
     }
     close_all(&s);
     task_reaper_self_delete();
@@ -580,6 +652,10 @@ static esp_err_t get_relay(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "dropped_unknown_group", atomic_load(&s_drop_group));
     cJSON_AddNumberToObject(root, "dropped_source", atomic_load(&s_drop_source));
     cJSON_AddNumberToObject(root, "send_errors", atomic_load(&s_send_errors));
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+    cJSON_AddNumberToObject(root, "from_ble", atomic_load(&s_from_ble));
+    cJSON_AddBoolToObject(root, "peers_optional", true);
+#endif
     uint32_t t = now_s(), local = atomic_load(&s_last_local_s), peer = atomic_load(&s_last_peer_s);
     cJSON_AddNumberToObject(root, "last_local_ago_s", local ? (double)(t - local) : -1);
     cJSON_AddNumberToObject(root, "last_peer_ago_s", peer ? (double)(t - peer) : -1);

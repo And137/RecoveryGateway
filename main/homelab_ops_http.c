@@ -20,6 +20,7 @@
 #include "ddns.h"
 #endif
 #include "mesh_relay.h"
+#include "ble_bridge.h"
 #include "throughput.h"
 #include "service_evidence.h"
 #include "ml_policy.h"
@@ -316,5 +317,8 @@ esp_err_t homelab_ops_register_http(httpd_handle_t server) {
 #endif
     if(err==ESP_OK)err=throughput_register_http(server);
     if(err==ESP_OK)err=mesh_relay_register_http(server);
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+    if(err==ESP_OK)err=ble_bridge_register_http(server);
+#endif
     return err==ESP_OK?layout_migration_register_http(server):err;
 }

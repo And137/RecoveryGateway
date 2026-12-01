@@ -6804,6 +6804,9 @@ esp_err_t web_ui_init(void)
     httpd_config_t conf           = HTTPD_DEFAULT_CONFIG();
     conf.uri_match_fn             = httpd_uri_match_wildcard;
     conf.max_uri_handlers         = 128;
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+    conf.max_uri_handlers        += 4;   /* And137 fork: /api/ble-bridge GET and POST */
+#endif
     /* The page sends 6 security headers plus Content-Encoding, Cache-Control
      * and ETag. With the default of 8 the ninth is silently dropped, and a
      * missing Content-Encoding shows the gzip bytes as text (3.0.1-beta.1 on

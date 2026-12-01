@@ -30,6 +30,9 @@
  *
  * Original implementation by And137 (not part of upstream RecoveryGateway). */
 #pragma once
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -100,4 +103,10 @@ int mesh_relay_port_owner(const mesh_relay_config_t *c, uint16_t port);
 #include "esp_http_server.h"
 void mesh_relay_init(void);
 esp_err_t mesh_relay_register_http(httpd_handle_t server);
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+/* Loopback UDP port (host order) on which the relay takes frames from the
+ * BLE bridge (ble_bridge.h); 0 while the relay is not running or has no
+ * group on port 4403. */
+uint16_t mesh_relay_ble_port(void);
+#endif
 #endif

@@ -26,6 +26,9 @@
 #else
 #define OTA_ASSET "firmware-p4.bin"
 #endif
+#elif defined(CONFIG_TSR_BLE_MESH_BRIDGE) && CONFIG_TSR_BLE_MESH_BRIDGE
+/* And137 fork: the image with the BLE bridge for a Meshtastic nRF52 node. */
+#define OTA_ASSET "firmware-ble.bin"
 #else
 #define OTA_ASSET "firmware.bin"
 #endif

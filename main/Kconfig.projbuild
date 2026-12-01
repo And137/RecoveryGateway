@@ -99,6 +99,15 @@ menu "Example Configuration"
             In the images from 3.0.1 (owner request 2026-10-25); off until a
             provider is chosen. Not in the 2.1 migration bridge.
 
+    config TSR_BLE_MESH_BRIDGE
+        bool "BLE bridge for a Meshtastic nRF52 node (And137 fork)"
+        default n
+        depends on BT_NIMBLE_ENABLED
+        help
+            Only in the esp32-s3-ble image (tools/ble_sdkconfig.py). Connects
+            to an nRF52 node running a FW+137 "_bleudp" variant and passes
+            its mesh frames to the multicast relay (main/ble_bridge.h).
+
     config TSR_MIGRATION_BRIDGE
         bool "2.x to 3.0 migration bridge build (2.x flash layout)"
         default n
