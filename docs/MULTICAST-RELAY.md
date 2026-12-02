@@ -263,9 +263,11 @@ Settings: Network → Internet.
 The card shows the node, frames in both directions and the last problem
 (for example a wrong PIN or a node without the bridge variant).
 
-One Bluetooth link: while the gateway is connected, a phone cannot connect
-to that node over Bluetooth; use another node, or turn the bridge off for a
-moment. Bluetooth and Wi-Fi share the ESP32-S3 radio; the gateway scans with
+Phone next to the gateway: from FW+137 build 1379 the node keeps a second
+Bluetooth link free while the bridge runs, so a phone can connect to it at
+the same time as the gateway (one phone at a time). With build 1378 the
+gateway takes the node's only link, and a phone cannot connect while the
+gateway is connected. Bluetooth and Wi-Fi share the ESP32-S3 radio; the gateway scans with
 a low duty cycle and only until it finds the node.
 
 Updates: the BLE image's online update downloads `firmware-ble.bin`, so it
@@ -349,8 +351,8 @@ W węzłach włącz Wi-Fi i **UDP broadcast**.
   Mesh+ 137: Ustawienia → Bluetooth → *UDP przez bramkę Bluetooth*) i ustaw
   Bluetooth na stały PIN. W bramce włącz przekaźnik z grupą portu 4403
   (bramki mogą zostać puste) i kartę *Meshtastic node over Bluetooth* z
-  adresem węzła i PIN-em. Gdy bramka jest połączona, telefon nie połączy się
-  z tym węzłem przez Bluetooth.
+  adresem węzła i PIN-em. Od FW+137 1379 telefon może się łączyć z węzłem
+  razem z bramką (jeden telefon naraz); w 1378 bramka zajmuje jedyne łącze.
 - **Który obraz:** standardowy dla bramek z samymi węzłami Wi-Fi (ESP32), BLE
   tylko dla węzła nRF52. Włączony most zabiera około 30 KB pamięci
   wewnętrznej i połowę przepustowości Wi-Fi (tabela wyżej).
