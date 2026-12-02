@@ -20,8 +20,18 @@
  * MTU-4 bytes. Pairing uses the node's fixed Bluetooth PIN (or none).
  *
  * Needs the multicast relay switched on (with the BLE build it may run without
- * peer gateways). One BLE link: while the gateway is connected, a phone cannot
- * connect to the node over BLE.
+ * peer gateways). From FW+137 build 1379 a phone can connect to the node next
+ * to the gateway (the node keeps a second link free).
+ *
+ * TCP proxy (optional, off by default): the gateway listens on TCP port 4403
+ * and passes the Meshtastic TCP API (0x94 0xC3, 16-bit length, ToRadio /
+ * FromRadio) to the node's phone API over the same link: ToRadio written to
+ * the node's toRadio characteristic, FromRadio read from fromRadio until
+ * empty, a read started by each fromNum notification. The app connects to the
+ * gateway's address as to a Wi-Fi node. The node lets the gateway use its
+ * phone API only while no phone is connected over Bluetooth (FW+137 build
+ * 1380 or later); a phone that connects takes it over, and the node then
+ * refuses the gateway's reads, which ends the TCP session.
  *
  * Original implementation by And137 (not part of upstream RecoveryGateway). */
 #pragma once
@@ -44,6 +54,19 @@ typedef struct {
  * (then *frame points into rx->buf), 0 while incomplete, -1 when the
  * fragment was dropped. */
 int ble_bridge_reassemble(ble_bridge_rx_t *rx, const uint8_t *frag, size_t len, const uint8_t **frame);
+
+/* TCP API stream reader: 0x94 0xC3, length (big-endian, 1..512), payload. */
+#define BLE_PROXY_START1 0x94
+#define BLE_PROXY_START2 0xc3
+typedef struct {
+    uint8_t buf[BLE_BRIDGE_MAX_FRAME];
+    size_t have, need;
+    int state;   /* 0 start1, 1 start2, 2 length high, 3 length low, 4 payload */
+} ble_proxy_rx_t;
+/* Feeds one byte. Returns the payload length when it completes a frame (then
+ * *frame points into rx->buf), 0 otherwise; bad lengths resynchronise on the
+ * next 0x94 0xC3. */
+int ble_proxy_feed(ble_proxy_rx_t *rx, uint8_t byte, const uint8_t **frame);
 /* "AA:BB:CC:DD:EE:FF" -> addr[0..5] in display order; "" = any node. */
 bool ble_bridge_parse_address(const char *text, uint8_t addr[6], bool *any);
 

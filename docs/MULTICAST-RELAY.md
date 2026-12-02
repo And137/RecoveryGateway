@@ -270,6 +270,30 @@ gateway takes the node's only link, and a phone cannot connect while the
 gateway is connected. Bluetooth and Wi-Fi share the ESP32-S3 radio; the gateway scans with
 a low duty cycle and only until it finds the node.
 
+### Meshtastic app through the gateway (TCP proxy, from 3.1.0-mr10)
+
+With FW+137 build 1380 or later on the node, the gateway can also pass the
+Meshtastic app's network connection to the node over the same Bluetooth
+link. Tick *Meshtastic app through the gateway (TCP port 4403)* on the card;
+it is off by default. In the app, add a network node with the gateway's IP
+address (on its access point or its uplink network), as for a Wi-Fi node.
+
+- **A phone has priority.** The gateway may use the node's phone connection
+  only while no phone is connected to the node over Bluetooth. When a phone
+  connects, it takes over at once: the app on TCP is disconnected, and the
+  gateway refuses new TCP connections until the phone leaves (the card shows
+  it). The UDP bridge keeps running in every case.
+- **One app at a time.** A second app is refused while the first one talks;
+  it gets the connection after 15 s of silence.
+- **No password on port 4403**, as on a Meshtastic node with Wi-Fi. Anyone who
+  reaches the gateway's port can use the node like its owner. Turn the proxy
+  on only on networks you trust.
+- During a session the Bluetooth link runs with a short connection interval
+  (7.5–15 ms instead of 30–50 ms), so the app loads the configuration and
+  about 120 nodes in 10–15 s. The interval goes back when the app leaves.
+- Builds 1378 and 1379 keep the gateway out of the phone connection; the card
+  then shows the proxy as unavailable.
+
 Updates: the BLE image's online update downloads `firmware-ble.bin`, so it
 stays a BLE image. Installing `firmware.bin` by hand switches to the standard
 image (the bridge settings stay in NVS).
@@ -353,6 +377,12 @@ W węzłach włącz Wi-Fi i **UDP broadcast**.
   (bramki mogą zostać puste) i kartę *Meshtastic node over Bluetooth* z
   adresem węzła i PIN-em. Od FW+137 1379 telefon może się łączyć z węzłem
   razem z bramką (jeden telefon naraz); w 1378 bramka zajmuje jedyne łącze.
+- **Aplikacja przez bramkę (od `3.1.0-mr10`, węzeł FW+137 1380+):** na
+  karcie zaznacz *Meshtastic app through the gateway (TCP port 4403)* i w
+  aplikacji dodaj węzeł sieciowy z adresem IP bramki. Telefon połączony z
+  węzłem przez Bluetooth ma pierwszeństwo i rozłącza aplikację na TCP; most
+  UDP działa dalej. Port 4403 nie ma hasła, więc włączaj to tylko w zaufanej
+  sieci.
 - **Który obraz:** standardowy dla bramek z samymi węzłami Wi-Fi (ESP32), BLE
   tylko dla węzła nRF52. Włączony most zabiera około 30 KB pamięci
   wewnętrznej i połowę przepustowości Wi-Fi (tabela wyżej).

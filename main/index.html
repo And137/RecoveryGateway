@@ -3004,7 +3004,7 @@
       <div class="card mt-4" id="bleb-card" hidden>
         <div class="card-header"><div class="card-header-left"><span class="card-title">Meshtastic node over Bluetooth</span></div><span class="badge badge-neutral" id="bleb-badge">Off</span></div>
         <div class="card-body">
-          <p class="form-hint">Connects over Bluetooth to one nRF52 Meshtastic node running a FW+137 <code>_bleudp</code> firmware variant and puts its mesh traffic on <code>239.0.0.69:4403</code> / <code>224.0.0.69:4403</code> through the multicast relay above, as if the node had Wi-Fi. Turn the relay on with the group of port 4403; peer gateways are optional here. The node must be within Bluetooth range. While the gateway is connected, a phone cannot connect to the node over Bluetooth. Off by default; while off, Bluetooth stays off.</p>
+          <p class="form-hint">Connects over Bluetooth to one nRF52 Meshtastic node running a FW+137 <code>_bleudp</code> firmware variant and puts its mesh traffic on <code>239.0.0.69:4403</code> / <code>224.0.0.69:4403</code> through the multicast relay above, as if the node had Wi-Fi. Turn the relay on with the group of port 4403; peer gateways are optional here. The node must be within Bluetooth range. With FW+137 build 1379 or later a phone can connect to the node over Bluetooth next to the gateway. Off by default; while off, Bluetooth stays off.</p>
           <div class="check-group"><label><input type="checkbox" id="bleb-enabled"> Bridge a Meshtastic node over Bluetooth</label></div>
           <div class="grid grid-cols-2">
             <div class="form-group"><label class="form-label" for="bleb-address">Node address</label><input class="input mono" id="bleb-address" placeholder="empty = first node found" autocomplete="off">
@@ -3013,10 +3013,13 @@
               <span class="form-hint">The node's fixed PIN (Meshtastic: Bluetooth → Pairing mode "Fixed PIN"). Leave empty to keep the saved PIN.</span></div>
           </div>
           <div class="check-group"><label><input type="checkbox" id="bleb-nopin"> The node uses no PIN</label></div>
+          <div class="check-group"><label><input type="checkbox" id="bleb-proxy"> Meshtastic app through the gateway (TCP port 4403)</label></div>
+          <p class="form-hint">The app connects to the gateway's address as to a Wi-Fi node and reaches this node over Bluetooth. Needs FW+137 build 1380 or later. Works while no phone is connected to the node over Bluetooth; a phone that connects takes over. The port has no password: anyone who can reach the gateway on port 4403 can control the node. Off by default.</p>
           <div class="stat-row"><span class="stat-label">Node</span><span class="stat-value mono" id="bleb-node">—</span></div>
           <div class="stat-row"><span class="stat-label">From the node</span><span class="stat-value mono" id="bleb-in">—</span></div>
           <div class="stat-row"><span class="stat-label">To the node</span><span class="stat-value mono" id="bleb-out">—</span></div>
           <div class="stat-row"><span class="stat-label">Dropped</span><span class="stat-value mono" id="bleb-drop">—</span></div>
+          <div class="stat-row"><span class="stat-label">App through the gateway</span><span class="stat-value mono" id="bleb-proxy-state">—</span></div>
           <p class="form-hint" id="bleb-status" role="status">Loading…</p>
         </div>
         <div class="form-footer">
@@ -7997,6 +8000,7 @@
             el('bleb-enabled').checked = d.enabled; el('bleb-address').value = d.address; el('bleb-pin').value = '';
             savedPin = d.pin_set;
             el('bleb-nopin').checked = !d.pin_set; el('bleb-pin').placeholder = d.pin_set ? 'Saved — leave empty to keep' : '123456';
+            el('bleb-proxy').checked = !!d.tcp_proxy;
           }
           var b = el('bleb-badge');
           b.textContent = !d.enabled ? 'Off' : d.connected ? 'Connected' : 'Waiting';
@@ -8005,6 +8009,9 @@
           el('bleb-in').textContent = d.from_node + ' · last ' + ago(d.last_from_node_ago_s);
           el('bleb-out').textContent = d.to_node + ' · last ' + ago(d.last_to_node_ago_s);
           el('bleb-drop').textContent = d.dropped + ', queue full ' + d.queue_full + ', connections ' + d.connects;
+          el('bleb-proxy-state').textContent = !d.tcp_proxy ? 'Off' :
+            d.proxy_client ? (d.proxy_phone_took_over ? 'A phone took over the node' : 'App connected from ' + d.proxy_peer) + ' · to node ' + d.proxy_to_node + ', from node ' + d.proxy_from_node :
+            d.proxy_ready ? 'Ready on port 4403' + (d.proxy_phone_took_over ? ' · last session ended: a phone connected to the node over Bluetooth' : '') : d.connected && d.proxy_problem ? 'Unavailable: ' + d.proxy_problem : 'Waiting for the node';
           var text = d.enabled ? d.status + '.' : 'Off.';
           if (d.enabled && !d.relay_ready) text += ' The multicast relay is off or has no group on port 4403: frames from the node are dropped.';
           if (d.enabled && !d.connected && d.last_error) text += ' Last problem: ' + d.last_error + '.';
@@ -8013,6 +8020,7 @@
         }).catch(function (e) { el('bleb-status').textContent = 'Unavailable: ' + e.message; });
       }
       el('bleb-enabled').addEventListener('change', function () { el('bleb-save').disabled = false; });
+      el('bleb-proxy').addEventListener('change', function () { el('bleb-save').disabled = false; });
       el('bleb-nopin').addEventListener('change', function () {
         el('bleb-save').disabled = false;
         if (this.checked) el('bleb-pin').value = ''; else el('bleb-pin').focus();
@@ -8024,7 +8032,7 @@
       });
       el('bleb-save').addEventListener('click', async function () {
         var btn = this; btn.disabled = true;
-        var body = {enabled: el('bleb-enabled').checked, address: el('bleb-address').value.trim()};
+        var body = {enabled: el('bleb-enabled').checked, address: el('bleb-address').value.trim(), tcp_proxy: el('bleb-proxy').checked};
         var pin = el('bleb-pin').value.trim();
         if (el('bleb-nopin').checked) body.pin = '';
         else if (pin) body.pin = pin;
