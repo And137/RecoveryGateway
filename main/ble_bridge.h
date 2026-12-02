@@ -30,7 +30,7 @@
  * empty, a read started by each fromNum notification. The app connects to the
  * gateway's address as to a Wi-Fi node. The node lets the gateway use its
  * phone API only while no phone is connected over Bluetooth (FW+137 build
- * 1380 or later); a phone that connects takes it over, and the node then
+ * 13710 or later); a phone that connects takes it over, and the node then
  * refuses the gateway's reads, which ends the TCP session.
  *
  * Original implementation by And137 (not part of upstream RecoveryGateway). */

@@ -272,7 +272,7 @@ a low duty cycle and only until it finds the node.
 
 ### Meshtastic app through the gateway (TCP proxy, from 3.1.0-mr10)
 
-With FW+137 build 1380 or later on the node, the gateway can also pass the
+With FW+137 build 13710 or later on the node, the gateway can also pass the
 Meshtastic app's network connection to the node over the same Bluetooth
 link. Tick *Meshtastic app through the gateway (TCP port 4403)* on the card;
 it is off by default. In the app, add a network node with the gateway's IP
@@ -377,7 +377,7 @@ W węzłach włącz Wi-Fi i **UDP broadcast**.
   (bramki mogą zostać puste) i kartę *Meshtastic node over Bluetooth* z
   adresem węzła i PIN-em. Od FW+137 1379 telefon może się łączyć z węzłem
   razem z bramką (jeden telefon naraz); w 1378 bramka zajmuje jedyne łącze.
-- **Aplikacja przez bramkę (od `3.1.0-mr10`, węzeł FW+137 1380+):** na
+- **Aplikacja przez bramkę (od `3.1.0-mr10`, węzeł FW+137 13710+):** na
   karcie zaznacz *Meshtastic app through the gateway (TCP port 4403)* i w
   aplikacji dodaj węzeł sieciowy z adresem IP bramki. Telefon połączony z
   węzłem przez Bluetooth ma pierwszeństwo i rozłącza aplikację na TCP; most
