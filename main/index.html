@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>RecoveryGateway</title>
+  <title>Mesh Gateway 137</title>
   <script>
     /* Ask for the visitor's language as early as possible: the page lists
      * the languages (window.I18N_LANGS, added by the build) and each one is a
@@ -39,7 +39,7 @@
       }
     })();
   </script>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230A0F0C'/%3E%3Cg fill='none' stroke-linecap='round' stroke-width='4.5'%3E%3Cpath d='M10 32h17' stroke='%231FC97A'/%3E%3Cpath d='M27 32c11 0 11-15 21-15M27 32c11 0 11 15 21 15' stroke='%231F5C3F'/%3E%3Cpath d='M27 32h21' stroke='%231FC97A'/%3E%3C/g%3E%3Ccircle cx='27' cy='32' r='8' fill='%231FC97A'/%3E%3Ccircle cx='27' cy='32' r='3' fill='%230A0F0C'/%3E%3Ccircle cx='52' cy='32' r='5.5' fill='%231FC97A'/%3E%3Ccircle cx='51.5' cy='17' r='3.5' fill='none' stroke='%231F5C3F' stroke-width='2.6'/%3E%3Ccircle cx='51.5' cy='47' r='3.5' fill='none' stroke='%231F5C3F' stroke-width='2.6'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230F1017'/%3E%3Cg fill='none' stroke-linecap='round' stroke-width='4.5'%3E%3Cpath d='M10 32h17' stroke='%239DD2FF'/%3E%3Cpath d='M27 32c11 0 11-15 21-15M27 32c11 0 11 15 21 15' stroke='%232480C1'/%3E%3Cpath d='M27 32h21' stroke='%239DD2FF'/%3E%3C/g%3E%3Ccircle cx='27' cy='32' r='8' fill='%239DD2FF'/%3E%3Ccircle cx='27' cy='32' r='3' fill='%230F1017'/%3E%3Ccircle cx='52' cy='32' r='5.5' fill='%239DD2FF'/%3E%3Ccircle cx='51.5' cy='17' r='3.5' fill='none' stroke='%232480C1' stroke-width='2.6'/%3E%3Ccircle cx='51.5' cy='47' r='3.5' fill='none' stroke='%232480C1' stroke-width='2.6'/%3E%3C/svg%3E">
   <style>
     /* =====================================================================
        DESIGN TOKENS
@@ -68,11 +68,11 @@
       --text-muted:     var(--fg-muted);
 
       /* Accent (primary action) */
-      --accent:       #1FC97A;   /* brand signal green (see assets/brand/BRAND.md) */
-      --accent-hover: #18B06A;
-      --accent-ink:   #04130B;   /* text on green: dark, not white, for contrast */
-      --accent-muted: rgba(31, 201, 122, 0.14);
-      --accent-border: rgba(31, 201, 122, 0.38);
+      --accent:       #9DD2FF;   /* And137 fork: Mesh+ 137 blue (app theme, Sky 500) */
+      --accent-hover: #7DBEF5;
+      --accent-ink:   #0F1017;   /* text on blue: dark, not white, for contrast */
+      --accent-muted: rgba(157, 210, 255, 0.14);
+      --accent-border: rgba(157, 210, 255, 0.38);
       --accent-primary: var(--accent);
 
       /* Semantic */
@@ -94,7 +94,7 @@
       /* Borders */
       --border:         #232830;
       --border-muted:   #1a1f26;
-      --border-focus:   #1FC97A;
+      --border-focus:   #9DD2FF;
       --bg-subtle:      var(--bg-elevated);
 
       /* Typography */
@@ -1793,7 +1793,7 @@
     .search-empty { padding: 14px 16px; font-size: var(--text-sm); color: var(--fg-muted); }
     .search-empty[hidden] { display: none; }
     .search-hit { animation: searchHit 1.8s ease-out; border-radius: var(--radius-md); }
-    @keyframes searchHit { 0%, 30% { box-shadow: 0 0 0 2px var(--accent), 0 0 18px rgba(31, 201, 122, .35); } 100% { box-shadow: 0 0 0 2px transparent; } }
+    @keyframes searchHit { 0%, 30% { box-shadow: 0 0 0 2px var(--accent), 0 0 18px rgba(157, 210, 255, .35); } 100% { box-shadow: 0 0 0 2px transparent; } }
     .status-rate { font-size: var(--text-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .status-rate b { color: var(--accent); font-weight: var(--weight-semibold); margin: 0 2px 0 8px; }
     .status-rate b:first-child { margin-left: 0; }
@@ -1805,7 +1805,7 @@
       .stat-list .stat-row:hover { background: rgba(255, 255, 255, .02); } }
     .stat-value { font-variant-numeric: tabular-nums; }
     .val-tick { animation: valTick 1.8s ease-out; }
-    @keyframes valTick { 0% { color: var(--accent); text-shadow: 0 0 10px rgba(31, 201, 122, .35); } 100% { text-shadow: none; } }
+    @keyframes valTick { 0% { color: var(--accent); text-shadow: 0 0 10px rgba(157, 210, 255, .35); } 100% { text-shadow: none; } }
     /* Two columns of facts when the Uplink card spans the full width. */
     @media (min-width: 1000px) { #card-uplink.col-span-2 > .stat-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--sp-6); } }
     html.ui-hidden #overall-badge .badge-dot { animation-play-state: paused; }
@@ -2025,9 +2025,9 @@
     <div class="nav-brand">
       <div class="nav-brand-icon">
         <!-- Project mark: LAN input -> ESP32 hub -> one lit Tailnet role (tools/brand_svg.py) -->
-        <svg class="brand-mark" width="26" height="26" viewBox="0 0 64 64" role="img" aria-label="RecoveryGateway"><g fill="none" stroke-linecap="round" stroke-width="4.5"><path d="M10 32h17" stroke="#1FC97A"/><path d="M27 32c11 0 11-15 21-15M27 32c11 0 11 15 21 15" stroke="#1F5C3F"/><path d="M27 32h21" stroke="#1FC97A"/></g><circle cx="27" cy="32" r="8" fill="#1FC97A"/><circle cx="27" cy="32" r="3" fill="#0d0f12"/><circle cx="52" cy="32" r="5.5" fill="#1FC97A"/><circle cx="51.5" cy="17" r="3.5" fill="none" stroke="#1F5C3F" stroke-width="2.6"/><circle cx="51.5" cy="47" r="3.5" fill="none" stroke="#1F5C3F" stroke-width="2.6"/></svg>
+        <svg class="brand-mark" width="26" height="26" viewBox="0 0 64 64" role="img" aria-label="Mesh Gateway 137"><g fill="none" stroke-linecap="round" stroke-width="4.5"><path d="M10 32h17" stroke="#9DD2FF"/><path d="M27 32c11 0 11-15 21-15M27 32c11 0 11 15 21 15" stroke="#2480C1"/><path d="M27 32h21" stroke="#9DD2FF"/></g><circle cx="27" cy="32" r="8" fill="#9DD2FF"/><circle cx="27" cy="32" r="3" fill="#0d0f12"/><circle cx="52" cy="32" r="5.5" fill="#9DD2FF"/><circle cx="51.5" cy="17" r="3.5" fill="none" stroke="#2480C1" stroke-width="2.6"/><circle cx="51.5" cy="47" r="3.5" fill="none" stroke="#2480C1" stroke-width="2.6"/></svg>
       </div>
-      <span class="nav-brand-name" id="brandName">RecoveryGateway</span>
+      <span class="nav-brand-name" id="brandName">Mesh Gateway 137</span>
     </div>
 
     <div class="nav-tabs" role="tablist" id="navTabs">
@@ -2163,8 +2163,8 @@
   <div class="auth-overlay fb-overlay" id="firstBoot" style="display:none" role="dialog" aria-modal="true" aria-labelledby="fb-title">
     <form class="auth-card fb-card" id="fbForm" autocomplete="off" novalidate>
       <div class="fb-head">
-        <svg class="brand-mark" width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-width="4.5"><path d="M10 32h17" stroke="#1FC97A"/><path d="M27 32c11 0 11-15 21-15M27 32c11 0 11 15 21 15" stroke="#1F5C3F"/><path d="M27 32h21" stroke="#1FC97A"/></g><circle cx="27" cy="32" r="8" fill="#1FC97A"/><circle cx="27" cy="32" r="3" fill="#0d0f12"/><circle cx="52" cy="32" r="5.5" fill="#1FC97A"/><circle cx="51.5" cy="17" r="3.5" fill="none" stroke="#1F5C3F" stroke-width="2.6"/><circle cx="51.5" cy="47" r="3.5" fill="none" stroke="#1F5C3F" stroke-width="2.6"/></svg>
-        <div class="fb-head-text"><div class="auth-title" id="fb-title">Welcome to RecoveryGateway</div>
+        <svg class="brand-mark" width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-width="4.5"><path d="M10 32h17" stroke="#9DD2FF"/><path d="M27 32c11 0 11-15 21-15M27 32c11 0 11 15 21 15" stroke="#2480C1"/><path d="M27 32h21" stroke="#9DD2FF"/></g><circle cx="27" cy="32" r="8" fill="#9DD2FF"/><circle cx="27" cy="32" r="3" fill="#0d0f12"/><circle cx="52" cy="32" r="5.5" fill="#9DD2FF"/><circle cx="51.5" cy="17" r="3.5" fill="none" stroke="#2480C1" stroke-width="2.6"/><circle cx="51.5" cy="47" r="3.5" fill="none" stroke="#2480C1" stroke-width="2.6"/></svg>
+        <div class="fb-head-text"><div class="auth-title" id="fb-title">Welcome to Mesh Gateway 137</div>
           <div class="auth-subtitle">Let’s secure your gateway before getting started.</div></div>
         <select class="select fb-lang" id="fb-lang" aria-label="Language" data-no-i18n></select>
       </div>
@@ -2385,7 +2385,7 @@
           <path d="M7 11V7a5 5 0 0110 0v4"/>
         </svg>
       </div>
-      <div class="auth-title" id="login-title">RecoveryGateway</div>
+      <div class="auth-title" id="login-title">Mesh Gateway 137</div>
       <!-- updateBrandName() also rewrites #login-title with the operator label. -->
       <div class="auth-subtitle">Enter your admin password to continue.</div>
       <div class="auth-error" id="login-error"></div>
@@ -3021,10 +3021,18 @@
           <div class="stat-row"><span class="stat-label">Dropped</span><span class="stat-value mono" id="bleb-drop">—</span></div>
           <div class="stat-row"><span class="stat-label">App through the gateway</span><span class="stat-value mono" id="bleb-proxy-state">—</span></div>
           <p class="form-hint" id="bleb-status" role="status">Loading…</p>
+          <div id="bleb-ota" hidden>
+            <div class="form-row" style="align-items:flex-end">
+              <div class="form-group"><label class="form-label" for="bleb-ota-board">Node firmware update (FW+137 bridge build)</label><select class="input" id="bleb-ota-board"></select></div>
+              <div class="form-group"><button class="btn btn-secondary btn-md" id="bleb-ota-start" type="button">Update node firmware</button></div>
+            </div>
+            <p class="form-hint">The gateway downloads the latest FW+137 release for this board, checks its SHA-256 and sends it to the node over Bluetooth (2-5 minutes). The node keeps its settings. Needs the node's fixed PIN. The bridge and the app port are off meanwhile.</p>
+            <p class="form-hint" id="bleb-ota-state" role="status" hidden></p>
+          </div>
         </div>
         <div class="form-footer">
           <span class="form-footer-hint">A changed address or PIN removes the saved pairing.</span>
-          <div class="form-footer-actions"><button class="btn btn-primary btn-md" id="bleb-save" type="button" disabled>Save</button></div>
+          <div class="form-footer-actions"><button class="btn btn-secondary btn-md" id="bleb-disconnect" type="button" hidden title="With an empty address the gateway then skips this node until the next save or restart">Disconnect</button><button class="btn btn-primary btn-md" id="bleb-save" type="button" disabled>Save</button></div>
         </div>
       </div>
       </div>
@@ -4263,7 +4271,7 @@
           <div class="grid grid-cols-2">
             <div class="form-group">
               <label class="form-label" for="sys-device-name">Friendly name</label>
-              <input class="input" type="text" id="sys-device-name" placeholder="RecoveryGateway" maxlength="32">
+              <input class="input" type="text" id="sys-device-name" placeholder="Mesh Gateway 137" maxlength="32">
               <span class="form-hint">Shown in the nav and on the login screen. Helps tell multiple routers apart.</span>
             </div>
             <div class="form-group">
@@ -4717,12 +4725,14 @@
           <span class="badge badge-neutral mono">GPL-3.0</span>
         </div>
         <div class="card-body">
+          <p style="margin:0 0 0.5rem 0;"><strong>Mesh Gateway 137</strong> is a modified version of RecoveryGateway — Mattboxx Edition, changed by And137 in 2026 (Meshtastic relay, Bluetooth node bridge, ESP32-P4 build); not an official Mattboxx release.</p>
           <p style="margin:0 0 0.5rem 0;"><strong>RecoveryGateway — Mattboxx Edition</strong> — selective Tailnet service access, independent Wake-on-LAN and local diagnostics, with optional MQTT/Home Assistant and ntfy automation. Independent of managed servers, not of power, the router, Internet or VPN infrastructure.</p>
           <div class="stat-row"><span class="stat-label">Firmware version</span><span class="stat-value mono" id="about-version">—</span></div>
           <div class="stat-row"><span class="stat-label">Build tag</span>       <span class="stat-value mono" id="about-build-tag" title="—">—</span></div>
           <div class="stat-row"><span class="stat-label">Build commit</span><span class="stat-value mono" id="about-commit">—</span></div>
           <div class="stat-row"><span class="stat-label">MicroLink</span><span class="stat-value mono"><a href="https://github.com/Mattboxx/microlink" target="_blank" rel="noopener">Mattboxx/microlink</a></span></div>
-          <div class="stat-row"><span class="stat-label">Source</span><span class="stat-value mono"><a href="https://github.com/Mattboxx/RecoveryGateway" target="_blank" rel="noopener" style="color:var(--accent);">github.com/Mattboxx/RecoveryGateway</a></span></div>
+          <div class="stat-row"><span class="stat-label">This version</span><span class="stat-value mono"><a href="https://github.com/And137/RecoveryGateway" target="_blank" rel="noopener" style="color:var(--accent);">github.com/And137/RecoveryGateway</a></span></div>
+          <div class="stat-row"><span class="stat-label">Original</span><span class="stat-value mono"><a href="https://github.com/Mattboxx/RecoveryGateway" target="_blank" rel="noopener" style="color:var(--accent);">github.com/Mattboxx/RecoveryGateway</a></span></div>
           <div class="stat-row"><span class="stat-label">Issues</span><span class="stat-value mono"><a href="https://github.com/Mattboxx/RecoveryGateway/issues" target="_blank" rel="noopener" style="color:var(--accent);">github.com/&hellip;/issues</a></span></div>
           <div class="stat-row"><span class="stat-label">Credits</span><span class="stat-value"><a href="https://github.com/Csontikka/esp32-tailscale-subnet-router" target="_blank" rel="noopener">Csontikka</a> · <a href="https://github.com/CamM2325/microlink" target="_blank" rel="noopener">Cameron Malone</a></span></div>
           <div class="stat-row"><span class="stat-label">License</span><span class="stat-value mono">GPL-3.0 — see LICENSE and NOTICE.md in the repo</span></div>
@@ -4733,20 +4743,18 @@
       </div>
     </div>
 
-    <footer class="mod-support" id="mod-support" aria-label="Optional support for the Mattboxx edition">
+    <footer class="mod-support" id="mod-support" aria-label="About this modified version">
       <div class="mod-support-copy">
-        <p class="mod-support-title">Support Mattboxx Edition</p>
-        <p>Optional tips help maintain and test this firmware.</p>
-        <p class="mod-support-note">Always optional. The firmware and all features stay free.</p>
+        <p class="mod-support-title">Mesh Gateway 137: a modified RecoveryGateway</p>
+        <p>Changed by And137 in 2026 from RecoveryGateway (Mattboxx Edition) by Mattboxx: Meshtastic multicast relay, Bluetooth bridge to a Meshtastic nRF52 node with an app port and node firmware updates, ESP32-P4 build and a blue look.</p>
+        <p class="mod-support-note">Not an official Mattboxx release. Report problems with these changes to the fork, not to the original project.</p>
       </div>
-      <a id="mod-support-link" class="btn btn-md mod-support-button" href="https://ko-fi.com/mattboxx"
-         target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"
-         aria-label="Choose how to support Mattboxx Edition" aria-haspopup="dialog" aria-controls="supportDialog">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/></svg>
-        <span>Choose how to support</span>
+      <a class="btn btn-md mod-support-button" href="https://github.com/And137/RecoveryGateway" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>
+        <span>Source of this version</span>
       </a>
       <span id="mod-support-fallback" class="form-hint" hidden>
-        Open directly: <a href="https://ko-fi.com/mattboxx" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Ko-fi</a>
+        Support the original edition: <a href="https://ko-fi.com/mattboxx" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Ko-fi</a>
         or <a href="https://github.com/sponsors/Mattboxx" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">GitHub Sponsors</a>.
       </span>
     </footer>
@@ -4881,7 +4889,7 @@
         var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT,null),n;
         while((n=w.nextNode())){if(n.nodeType===3)text(n);else if(n.tagName!=='SCRIPT'&&n.tagName!=='STYLE')attrs(n);}
       }
-      function apply(){busy=true;try{walk(document.body);document.title=tr('RecoveryGateway');}finally{busy=false;}
+      function apply(){busy=true;try{walk(document.body);document.title=tr('Mesh Gateway 137');}finally{busy=false;}
         document.documentElement.classList.remove('i18n-wait');document.dispatchEvent(new Event('i18n-applied'));}
       var observer=new MutationObserver(function(list){if(busy||!map&&lang==='en')return;busy=true;try{
         list.forEach(function(m){if(m.type==='characterData')text(m.target);else if(m.type==='attributes')attrs(m.target);else m.addedNodes.forEach(walk);});
@@ -4913,7 +4921,8 @@
       var dialog = document.getElementById('supportDialog'), opener = null;
       if (!dialog || typeof dialog.showModal !== 'function') { document.getElementById('mod-support-fallback').hidden = false; return; }
       ['nav-support-link', 'mod-support-link'].forEach(function (id) {
-        document.getElementById(id).addEventListener('click', function (event) {
+        var link = document.getElementById(id); if (!link) return;
+        link.addEventListener('click', function (event) {
           if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
           event.preventDefault(); opener = this; if (!dialog.open) dialog.showModal();
         });
@@ -8012,11 +8021,26 @@
           el('bleb-proxy-state').textContent = !d.tcp_proxy ? 'Off' :
             d.proxy_client ? (d.proxy_phone_took_over ? 'A phone took over the node' : 'App connected from ' + d.proxy_peer) + ' · to node ' + d.proxy_to_node + ', from node ' + d.proxy_from_node :
             d.proxy_ready ? 'Ready on port 4403' + (d.proxy_phone_took_over ? ' · last session ended: a phone connected to the node over Bluetooth' : '') : d.connected && d.proxy_problem ? 'Unavailable: ' + d.proxy_problem : 'Waiting for the node';
+          el('bleb-disconnect').hidden = !(d.enabled && d.connected);
+          var u = d.node_update || null, sel = el('bleb-ota-board');
+          el('bleb-ota').hidden = !(u && d.enabled);
+          if (u && !sel.options.length) {
+            u.boards.forEach(function (b) { var o = document.createElement('option'); o.value = b.env; o.textContent = b.label; sel.appendChild(o); });
+            try { var keep = localStorage.getItem('bleb-ota-board'); if (keep) sel.value = keep; } catch (e) {}
+          }
+          if (u) {
+            var running = u.state === 'running';
+            el('bleb-ota-start').disabled = running || !d.connected;
+            sel.disabled = running;
+            el('bleb-ota-state').hidden = u.state === 'idle';
+            el('bleb-ota-state').textContent = running ? u.text + (u.progress ? ' · ' + u.progress + ' %' : '') : u.text;
+          }
           var text = d.enabled ? d.status + '.' : 'Off.';
+          if (d.enabled && d.skipping) text += ' Skipping ' + d.skipping + ' (disconnected by hand) until the next save or restart.';
           if (d.enabled && !d.relay_ready) text += ' The multicast relay is off or has no group on port 4403: frames from the node are dropped.';
           if (d.enabled && !d.connected && d.last_error) text += ' Last problem: ' + d.last_error + '.';
           el('bleb-status').textContent = text;
-          if (d.enabled && onPage('network')) poll = setTimeout(load, 5000);
+          if (d.enabled && onPage('network')) poll = setTimeout(load, u && u.state === 'running' ? 2000 : 5000);
         }).catch(function (e) { el('bleb-status').textContent = 'Unavailable: ' + e.message; });
       }
       el('bleb-enabled').addEventListener('change', function () { el('bleb-save').disabled = false; });
@@ -8029,6 +8053,29 @@
       el('bleb-pin').addEventListener('input', function () {
         el('bleb-save').disabled = false;
         if (this.value.trim()) el('bleb-nopin').checked = false;   /* typing a PIN means the node has one */
+      });
+      el('bleb-disconnect').addEventListener('click', async function () {
+        var btn = this; btn.disabled = true;
+        try {
+          var r = await apiFetch('/api/ble-bridge', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({disconnect: true})});
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
+          showToast('success', d.skipped ? 'Node disconnected and skipped' : 'Node disconnected', d.skipped ? 'The gateway looks for another node.' : 'The gateway connects to it again.', 4000);
+          setTimeout(load, 1500);
+        } catch (e) { el('bleb-status').textContent = 'Not disconnected: ' + e.message; }
+        finally { btn.disabled = false; }
+      });
+      el('bleb-ota-start').addEventListener('click', async function () {
+        var sel = el('bleb-ota-board'), label = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent : '';
+        if (!confirm('Update the node to the latest FW+137 bridge build for ' + label + '?\n\nChoose the board the node really is: the gateway checks it with the bootloader when it can. The node restarts and is offline for a few minutes.')) return;
+        try { localStorage.setItem('bleb-ota-board', sel.value); } catch (e) {}
+        var btn = this; btn.disabled = true;
+        try {
+          var r = await apiFetch('/api/ble-bridge', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({node_update: sel.value})});
+          var d = await r.json().catch(function () { return {}; });
+          if (!r.ok || !d.ok) throw new Error(d.error || ('HTTP ' + r.status));
+          showToast('success', 'Node update started', '', 3000); setTimeout(load, 1000);
+        } catch (e) { el('bleb-ota-state').hidden = false; el('bleb-ota-state').textContent = 'Not started: ' + e.message; btn.disabled = false; }
       });
       el('bleb-save').addEventListener('click', async function () {
         var btn = this; btn.disabled = true;
@@ -12217,7 +12264,7 @@
         .then(function (resp) {
           if (!resp || resp.ok !== true) throw new Error('Settings were not fully saved. Refresh and retry.');
           updateBrandName(name);
-          showToast('success', 'Saved', 'Name "' + (name || 'RecoveryGateway') + '"' + (tz ? ' · TZ ' + tz : '') + '.', 3500);
+          showToast('success', 'Saved', 'Name "' + (name || 'Mesh Gateway 137') + '"' + (tz ? ' · TZ ' + tz : '') + '.', 3500);
           /* Backend flips restart_required when the TZ actually changed —
            * the IDF log subsystem caches TZ at boot, so the new rule
            * only governs log timestamps after a reboot. */
@@ -13011,7 +13058,7 @@
     });
 
     function updateBrandName(name) {
-      var n = (name && name.length) ? name : 'RecoveryGateway';
+      var n = (name && name.length) ? name : 'Mesh Gateway 137';
       document.title = n;
       var brand = document.getElementById('brandName');
       var login = document.getElementById('login-title');

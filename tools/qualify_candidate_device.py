@@ -51,7 +51,7 @@ def identity(api, a, result):
     state = api('/api/setup/state')
     assert state.get('setup') is False, 'Setup API must report inactive'
     ap = api('/api/status').get('ap', {})
-    result['ap_ssid_is_setup'] = str(ap.get('ssid', '')).startswith('RecoveryGateway-Setup-')
+    result['ap_ssid_is_setup'] = str(ap.get('ssid', '')).startswith(('MeshGateway137-Setup-', 'RecoveryGateway-Setup-'))
     assert not result['ap_ssid_is_setup'], 'Setup SSID on a configured board'
     result['reset_reason'] = system['reset_history'][0]['reason'] if system.get('reset_history') else None
     result['ops'] = ops(api)

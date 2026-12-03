@@ -288,6 +288,29 @@ EXT_RAM_BSS_ATTR static uint8_t s_rx[MESH_RELAY_HEADER_LEN + MESH_RELAY_MAX_PAYL
 EXT_RAM_BSS_ATTR static uint8_t s_tx[MESH_RELAY_HEADER_LEN + MESH_RELAY_MAX_PAYLOAD];
 EXT_RAM_BSS_ATTR static mesh_relay_seen_t s_seen;
 
+/* Recent local senders (network order), so the client list can ask for the
+ * MAC of a node that only ever sends multicast and so never appears in ARP. */
+#define RECENT_SOURCES 8
+static atomic_uint s_recent_src[RECENT_SOURCES];
+static unsigned s_recent_next;
+
+static void note_source(uint32_t src)
+{
+    for (int i = 0; i < RECENT_SOURCES; i++) if (atomic_load(&s_recent_src[i]) == src) return;
+    atomic_store(&s_recent_src[s_recent_next], src);
+    s_recent_next = (s_recent_next + 1) % RECENT_SOURCES;
+}
+
+size_t mesh_relay_recent_sources(uint32_t *out, size_t max)
+{
+    size_t n = 0;
+    for (int i = 0; i < RECENT_SOURCES && n < max; i++) {
+        uint32_t a = atomic_load(&s_recent_src[i]);
+        if (a) out[n++] = a;
+    }
+    return n;
+}
+
 static uint32_t now_ms(void) {return (uint32_t)(esp_timer_get_time() / 1000);}
 static uint32_t now_s(void) {return (uint32_t)(esp_timer_get_time() / 1000000);}
 static uint32_t checksum(const cfg_record_t *r) {return esp_rom_crc32_le(0, (const uint8_t *)r, offsetof(cfg_record_t, checksum));}
@@ -461,6 +484,7 @@ static void from_local(const mesh_relay_config_t *c, const sockets_t *s, int ind
         atomic_fetch_add(&s_drop_source, 1);
         return;
     }
+    note_source(src);
     const mesh_relay_group_t *g = &c->groups[index];
     if (mesh_relay_seen(&s_seen, mesh_relay_hash(g->port, s_rx, (size_t)n), now_ms())) {
         atomic_fetch_add(&s_drop_dup, 1);

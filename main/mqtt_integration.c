@@ -201,7 +201,7 @@ static bool add_device(cJSON *root)
     if(!device||!ids)return false;
     cJSON *id=cJSON_CreateString(s_device_id);if(!id)return false;
     if(!cJSON_AddItemToArray(ids,id)){cJSON_Delete(id);return false;}
-    return cJSON_AddStringToObject(device,"name","RecoveryGateway — Mattboxx Edition")
+    return cJSON_AddStringToObject(device,"name","Mesh Gateway 137")
         &&cJSON_AddStringToObject(device,"manufacturer","Espressif / Mattboxx Edition")
         &&cJSON_AddStringToObject(device,"model","ESP32-S3 RecoveryGateway");
 }

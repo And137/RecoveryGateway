@@ -6,6 +6,11 @@
 #include "ble_bridge.h"
 #include <ctype.h>
 #include <errno.h>
+#include <stdarg.h>
+#include "esp_http_client.h"
+#include "mbedtls/md.h"
+#include "ml_tls_distrust.h"
+#include "esp_console.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -157,6 +162,13 @@ static const ble_uuid128_t MESH_UUID = BLE_UUID128_INIT(0xfd, 0xea, 0x73, 0xe2, 
 #define SKIP_SLOTS 8
 #define SKIP_S 600
 static struct {ble_addr_t addr; uint32_t until_s;} s_skip[SKIP_SLOTS];
+/* Disconnected by hand on the card while the address is empty: that node is
+ * passed over until the settings are saved again or the gateway restarts, so
+ * the next node offering the bridge gets the link (s_lock). */
+static ble_addr_t s_user_skip;
+static bool s_user_skip_set;
+/* A node firmware update is running: the bridge does not scan, send or proxy. */
+static atomic_bool s_ota_active;
 static ble_bridge_rx_t s_rx = {.seq = -1};
 static uint8_t s_tx_seq;
 static frame_t *s_cur;          /* PSRAM, the frame being sent (host task only) */
@@ -270,6 +282,14 @@ static bool skipped(const ble_addr_t *a)
     for (int i = 0; i < SKIP_SLOTS; i++)
         if (s_skip[i].until_s > t && ble_addr_cmp(&s_skip[i].addr, a) == 0) return true;
     return false;
+}
+
+static bool user_skipped(const ble_addr_t *a)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool r = s_user_skip_set && ble_addr_cmp(&s_user_skip, a) == 0;
+    xSemaphoreGive(s_lock);
+    return r;
 }
 
 static void skip_peer(uint16_t conn)
@@ -550,7 +570,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_DISC: {
         cfg_t c = current();
         if (!c.enabled || !addr_matches(&c, &event->disc.addr) || skipped(&event->disc.addr) ||
-            (c.any && !adv_has_service(event->disc.data, event->disc.length_data)))
+            (c.any && user_skipped(&event->disc.addr)) || (c.any && !adv_has_service(event->disc.data, event->disc.length_data)))
             return 0;
         ble_gap_disc_cancel();
         uint8_t a[6];
@@ -634,6 +654,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
 static void start_scan(void)
 {
     cfg_t c = current();
+    if (atomic_load(&s_ota_active)) return;
     if (!c.enabled || !atomic_load(&s_synced) || atomic_load(&s_conn) != BLE_HS_CONN_HANDLE_NONE) return;
     if (ble_gap_disc_active()) return;
     /* 20 ms every 500 ms (4 % of the radio) for 20 s, then a 20 s pause. A node
@@ -834,6 +855,7 @@ static void api_pump(void)
 
 static void gatt_next(void)
 {
+    if (atomic_load(&s_ota_active)) return;   /* the node update owns the link */
     tx_pump();
     api_pump();
 }
@@ -1067,6 +1089,670 @@ static void start_stack(void)
 }
 
 /* Called after a settings change (and at boot). */
+/* ---- Node firmware update over Bluetooth (And137 fork, 3.1.0-mr12) -------
+ * The gateway downloads the node's FW+137 release package (-ota.zip) into
+ * PSRAM, checks it against the release's SHA256SUMS.txt, asks the node to
+ * restart into its bootloader (Adafruit BLEDfu, service 1530) and sends the
+ * image with Nordic's legacy DFU protocol, the way the Mesh+ 137 app does.
+ * Nothing is written to the gateway's flash. One worker task at a time. */
+
+#define NODE_OTA_RELEASES "https://github.com/And137/firmware-plus137/releases"
+#define NODE_OTA_ZIP_MAX (1536 * 1024)
+#define NODE_OTA_SUMS_MAX (64 * 1024)
+#define NODE_OTA_PRN 10   /* packets per receipt; the bootloaders' safe ceiling */
+
+/* 00001530-1212-EFDE-1523-785FEABCD123 and its characteristics (bytes reversed). */
+#define DFU_UUID(x) BLE_UUID128_INIT(0x23, 0xd1, 0xbc, 0xea, 0x5f, 0x78, 0x23, 0x15, 0xde, 0xef, 0x12, 0x12, x, 0x15, 0x00, 0x00)
+static const ble_uuid128_t DFU_SVC = DFU_UUID(0x30);
+static const ble_uuid128_t DFU_CP = DFU_UUID(0x31);
+static const ble_uuid128_t DFU_PKT = DFU_UUID(0x32);
+
+enum {FAM_NONE, FAM_XIAO, FAM_RAK, FAM_PROMICRO};
+static const struct {const char *env, *label; int family;} NODE_OTA_BOARDS[] = {
+    {"seeed_xiao_nrf52840_kit", "Seeed Xiao nRF52840 Kit", FAM_XIAO},
+    {"rak4631", "RAK WisBlock 4631", FAM_RAK},
+    {"nrf52_promicro_diy_tcxo", "nRF52840 Pro-micro DIY", FAM_PROMICRO},
+    {"rak_killer_v2", "RAK Killer v2", FAM_PROMICRO},
+};
+#define NODE_OTA_BOARD_COUNT (sizeof NODE_OTA_BOARDS / sizeof NODE_OTA_BOARDS[0])
+
+enum {OTA_IDLE, OTA_RUNNING, OTA_DONE, OTA_FAILED};
+static atomic_int s_ota_phase = OTA_IDLE;
+static atomic_uint s_ota_progress;          /* percent of the image sent */
+static char s_ota_text[160];                /* s_lock */
+static char s_ota_version[24];              /* s_lock: the release being installed */
+static int s_ota_board = -1;                /* index into NODE_OTA_BOARDS, worker input */
+static ble_addr_t s_ota_node;               /* the node's address (app and bootloader) */
+static bool s_ota_node_known;
+static SemaphoreHandle_t s_ota_sem;
+static volatile int s_ota_rc;
+static QueueHandle_t s_dfu_notes;           /* control point notifications, 20 bytes each */
+static atomic_uint s_dfu_conn = BLE_HS_CONN_HANDLE_NONE;
+static uint16_t s_dfu_svc_s, s_dfu_svc_e, s_dfu_cp, s_dfu_pkt, s_dfu_cccd;
+static atomic_uint s_dfu_mtu;
+static ble_addr_t s_dfu_found;
+static atomic_bool s_dfu_found_ok;
+static char s_dfu_model[48];
+
+static void ota_say(int phase, const char *fmt, ...)
+{
+    char text[sizeof s_ota_text];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof text, fmt, ap);
+    va_end(ap);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    memcpy(s_ota_text, text, sizeof text);
+    xSemaphoreGive(s_lock);
+    if (phase >= 0) atomic_store(&s_ota_phase, phase);
+    ESP_LOGW(TAG, "node update: %s", text);
+}
+
+/* ---- download --------------------------------------------------------- */
+
+static esp_err_t ota_http_event(esp_http_client_event_t *e)
+{
+    char *location = e->user_data;
+    if (e->event_id == HTTP_EVENT_ON_HEADER && location && e->header_key && e->header_value &&
+        !strcasecmp(e->header_key, "Location"))
+        snprintf(location, 1024, "%s", e->header_value);
+    return ESP_OK;
+}
+
+static bool ota_url_allowed(const char *u)
+{
+    return !strncmp(u, NODE_OTA_RELEASES "/", strlen(NODE_OTA_RELEASES) + 1) ||
+           !strncmp(u, "https://release-assets.githubusercontent.com/", 45) ||
+           !strncmp(u, "https://objects.githubusercontent.com/", 38);
+}
+
+/* GET url into buf (up to cap bytes), following GitHub's redirects; with
+ * redirect_out, stops at the first redirect and returns its target instead.
+ * Returns the body length, or -1. */
+static long ota_get(const char *url, uint8_t *buf, size_t cap, char *redirect_out)
+{
+    char *location = heap_caps_calloc(1, 1024, MALLOC_CAP_SPIRAM);
+    if (!location) return -1;
+    esp_http_client_config_t cfg = {
+        .url = url, .crt_bundle_attach = ml_tls_bundle_attach, .disable_auto_redirect = true,
+        .timeout_ms = 10000, .buffer_size = 2048, .buffer_size_tx = 1024,
+        .event_handler = ota_http_event, .user_data = location};
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    long result = -1;
+    if (!c) goto out;
+    esp_http_client_set_header(c, "User-Agent", "RecoveryGateway-node-updater");
+    for (int hop = 0; hop <= 4; hop++) {
+        location[0] = 0;
+        if (esp_http_client_open(c, 0) != ESP_OK) break;
+        int64_t len = esp_http_client_fetch_headers(c);
+        int code = esp_http_client_get_status_code(c);
+        if (code >= 300 && code < 400) {
+            esp_http_client_close(c);
+            if (!location[0] || !ota_url_allowed(location)) break;
+            if (redirect_out) {snprintf(redirect_out, 1024, "%s", location); result = 0; break;}
+            if (esp_http_client_set_url(c, location) != ESP_OK) break;
+            continue;
+        }
+        if (code != 200 || redirect_out || (len > 0 && (uint64_t)len > cap)) break;
+        size_t used = 0;
+        int64_t deadline = esp_timer_get_time() + 300LL * 1000000;
+        bool ok = true;
+        while (ok) {
+            if (esp_timer_get_time() > deadline) {ok = false; break;}
+            size_t room = cap - used;
+            if (!room) {ok = len > 0 && used == (size_t)len; break;}
+            errno = 0;
+            int n = esp_http_client_read(c, (char *)buf + used, (int)(room > 4096 ? 4096 : room));
+            if (n > 0) {
+                used += (size_t)n;
+                if (len > 0 && used == (size_t)len) break;
+                continue;
+            }
+            if (n == -ESP_ERR_HTTP_EAGAIN || ((n == 0 || n == -1) && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))) {
+                vTaskDelay(pdMS_TO_TICKS(50));
+                continue;
+            }
+            ok = n == 0 && esp_http_client_is_complete_data_received(c);
+            break;
+        }
+        if (ok && (len <= 0 || used == (size_t)len)) result = (long)used;
+        break;
+    }
+    esp_http_client_cleanup(c);
+out:
+    free(location);
+    return result;
+}
+
+static bool hex_digest(const char *hex, uint8_t out[32])
+{
+    for (int i = 0; i < 32; i++) {
+        unsigned v;
+        if (!isxdigit((unsigned char)hex[2 * i]) || !isxdigit((unsigned char)hex[2 * i + 1]) ||
+            sscanf(hex + 2 * i, "%2x", &v) != 1)
+            return false;
+        out[i] = (uint8_t)v;
+    }
+    return true;
+}
+
+/* The digest of `name` in a SHA256SUMS.txt ("<64 hex>  <name>" per line). */
+static bool sums_lookup(const char *sums, const char *name, uint8_t out[32])
+{
+    size_t n = strlen(name);
+    for (const char *line = sums; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL) {
+        const char *p = line + 64;
+        if (strlen(line) < 66 + n) continue;
+        while (*p == ' ' || *p == '*') p++;
+        if (!strncmp(p, name, n) && (p[n] == '\n' || p[n] == '\r' || p[n] == 0)) return hex_digest(line, out);
+    }
+    return false;
+}
+
+static uint32_t rd16(const uint8_t *p) {return p[0] | (uint32_t)p[1] << 8;}
+static uint32_t rd32(const uint8_t *p) {return rd16(p) | rd16(p + 2) << 16;}
+
+/* Finds the first stored (uncompressed) entry whose name ends in `ext` in a
+ * ZIP file, through its central directory. */
+static bool zip_entry(const uint8_t *z, size_t len, const char *ext, const uint8_t **data, size_t *size)
+{
+    if (len < 22) return false;
+    size_t eocd = len - 22, stop = len > 22 + 65535 ? len - 22 - 65535 : 0;
+    while (rd32(z + eocd) != 0x06054b50) {if (eocd == stop) return false; eocd--;}
+    uint32_t count = rd16(z + eocd + 10), cd = rd32(z + eocd + 16);
+    size_t e = strlen(ext);
+    for (uint32_t i = 0; i < count; i++) {
+        if (cd + 46 > len || rd32(z + cd) != 0x02014b50) return false;
+        uint32_t method = rd16(z + cd + 10), csize = rd32(z + cd + 20), usize = rd32(z + cd + 24);
+        uint32_t nlen = rd16(z + cd + 28), xlen = rd16(z + cd + 30), clen = rd16(z + cd + 32), loc = rd32(z + cd + 42);
+        const char *name = (const char *)z + cd + 46;
+        if (cd + 46 + nlen > len) return false;
+        if (nlen > e && !memcmp(name + nlen - e, ext, e)) {
+            if (method != 0 || csize != usize || (size_t)loc + 30 > len || rd32(z + loc) != 0x04034b50) return false;
+            size_t start = loc + 30 + rd16(z + loc + 26) + rd16(z + loc + 28);
+            if (start + usize > len) return false;
+            *data = z + start;
+            *size = usize;
+            return true;
+        }
+        cd += 46 + nlen + xlen + clen;
+    }
+    return false;
+}
+
+/* ---- Bluetooth -------------------------------------------------------- */
+
+static int ota_wait(uint32_t ms)
+{
+    return xSemaphoreTake(s_ota_sem, pdMS_TO_TICKS(ms)) == pdTRUE ? s_ota_rc : BLE_HS_ETIMEOUT;
+}
+static void ota_arm(void) {xSemaphoreTake(s_ota_sem, 0); s_ota_rc = BLE_HS_ETIMEOUT;}
+static void ota_done(int rc) {s_ota_rc = rc; xSemaphoreGive(s_ota_sem);}
+
+static int dfu_gatt_cb(uint16_t conn, const struct ble_gatt_error *err, struct ble_gatt_attr *attr, void *arg)
+{
+    (void)conn; (void)attr; (void)arg;
+    ota_done(err->status);
+    return 0;
+}
+
+static int dfu_mtu_cb(uint16_t conn, const struct ble_gatt_error *err, uint16_t mtu, void *arg)
+{
+    (void)conn; (void)arg;
+    if (err->status == 0) atomic_store(&s_dfu_mtu, mtu);
+    ota_done(err->status);
+    return 0;
+}
+
+static int dfu_svc_cb(uint16_t conn, const struct ble_gatt_error *err, const struct ble_gatt_svc *svc, void *arg)
+{
+    (void)conn; (void)arg;
+    if (err->status == 0) {s_dfu_svc_s = svc->start_handle; s_dfu_svc_e = svc->end_handle; return 0;}
+    ota_done(err->status == BLE_HS_EDONE ? 0 : err->status);
+    return 0;
+}
+
+static int dfu_chr_cb(uint16_t conn, const struct ble_gatt_error *err, const struct ble_gatt_chr *chr, void *arg)
+{
+    (void)conn; (void)arg;
+    if (err->status == 0) {
+        if (ble_uuid_cmp(&chr->uuid.u, &DFU_CP.u) == 0) s_dfu_cp = chr->val_handle;
+        else if (ble_uuid_cmp(&chr->uuid.u, &DFU_PKT.u) == 0) s_dfu_pkt = chr->val_handle;
+        return 0;
+    }
+    ota_done(err->status == BLE_HS_EDONE ? 0 : err->status);
+    return 0;
+}
+
+static int dfu_dsc_cb(uint16_t conn, const struct ble_gatt_error *err, uint16_t chr_val, const struct ble_gatt_dsc *dsc, void *arg)
+{
+    (void)conn; (void)chr_val; (void)arg;
+    if (err->status == 0) {
+        if (!s_dfu_cccd && dsc->handle > s_dfu_cp && dsc->uuid.u.type == BLE_UUID_TYPE_16 &&
+            ble_uuid_u16(&dsc->uuid.u) == BLE_GATT_DSC_CLT_CFG_UUID16)
+            s_dfu_cccd = dsc->handle;
+        return 0;
+    }
+    ota_done(err->status == BLE_HS_EDONE ? 0 : err->status);
+    return 0;
+}
+
+static int dfu_model_cb(uint16_t conn, const struct ble_gatt_error *err, struct ble_gatt_attr *attr, void *arg)
+{
+    (void)conn; (void)arg;
+    if (err->status == 0 && attr) {
+        uint16_t n = 0;
+        if (ble_hs_mbuf_to_flat(attr->om, s_dfu_model, sizeof s_dfu_model - 1, &n) == 0) s_dfu_model[n] = 0;
+        return 0;
+    }
+    ota_done(err->status == BLE_HS_EDONE ? 0 : err->status);
+    return 0;
+}
+
+static bool addr_plus(const ble_addr_t *a, const ble_addr_t *b, int add)
+{
+    uint8_t v[6];
+    memcpy(v, a->val, 6);
+    for (int i = 0; i < 6 && add; i++) {v[i] = (uint8_t)(v[i] + 1); if (v[i]) add = 0;}
+    return memcmp(v, b->val, 6) == 0;
+}
+
+static int dfu_gap_event(struct ble_gap_event *event, void *arg)
+{
+    switch (event->type) {
+    case BLE_GAP_EVENT_DISC:
+        /* The bootloader advertises with the node's address (bond shared by
+         * BLEDfu) or with that address + 1. */
+        if (!atomic_load(&s_dfu_found_ok) &&
+            (addr_plus(&s_ota_node, &event->disc.addr, 0) || addr_plus(&s_ota_node, &event->disc.addr, 1))) {
+            s_dfu_found = event->disc.addr;
+            atomic_store(&s_dfu_found_ok, true);
+            ble_gap_disc_cancel();
+            ota_done(0);
+        }
+        return 0;
+    case BLE_GAP_EVENT_DISC_COMPLETE:
+        if (!atomic_load(&s_dfu_found_ok)) ota_done(BLE_HS_ETIMEOUT);
+        return 0;
+    case BLE_GAP_EVENT_CONNECT:
+        if (event->connect.status == 0) atomic_store(&s_dfu_conn, event->connect.conn_handle);
+        ota_done(event->connect.status);
+        return 0;
+    case BLE_GAP_EVENT_DISCONNECT: {
+        atomic_store(&s_dfu_conn, BLE_HS_CONN_HANDLE_NONE);
+        uint8_t gone[20] = {0xff};
+        xQueueSend(s_dfu_notes, gone, 0);
+        return 0;
+    }
+    case BLE_GAP_EVENT_ENC_CHANGE:
+        ota_done(event->enc_change.status);
+        return 0;
+    case BLE_GAP_EVENT_MTU:
+        atomic_store(&s_dfu_mtu, event->mtu.value);
+        return 0;
+    case BLE_GAP_EVENT_NOTIFY_RX:
+        if (event->notify_rx.attr_handle == s_dfu_cp) {
+            uint8_t note[20] = {0};
+            uint16_t n = 0;
+            ble_hs_mbuf_to_flat(event->notify_rx.om, note, sizeof note, &n);
+            if (n && xQueueSend(s_dfu_notes, note, 0) != pdTRUE) ESP_LOGW(TAG, "node update: notification lost");
+        }
+        return 0;
+    case BLE_GAP_EVENT_PASSKEY_ACTION:
+    case BLE_GAP_EVENT_REPEAT_PAIRING:
+        return gap_event(event, arg);   /* the node's fixed PIN, as for the bridge */
+    default:
+        return 0;
+    }
+}
+
+/* Next control point notification: its first bytes in out, or -1 on timeout,
+ * -2 when the link dropped. */
+static int dfu_note(uint8_t out[20], uint32_t ms)
+{
+    if (xQueueReceive(s_dfu_notes, out, pdMS_TO_TICKS(ms)) != pdTRUE) return -1;
+    return out[0] == 0xff ? -2 : 0;
+}
+
+/* Waits for the response to `op`, skipping packet receipts. */
+static const char *dfu_response(uint8_t op, uint32_t ms)
+{
+    static char why[64];
+    uint8_t n[20];
+    for (;;) {
+        int r = dfu_note(n, ms);
+        if (r == -1) {snprintf(why, sizeof why, "no answer from the bootloader (step %u)", op); return why;}
+        if (r == -2) return "the bootloader dropped the link";
+        if (n[0] == 0x11) continue;
+        if (n[0] != 0x10 || n[1] != op) continue;
+        if (n[2] == 0x01) return NULL;
+        static const char *const names[] = {"", "", "invalid state", "not supported", "image too large", "CRC error", "operation failed"};
+        snprintf(why, sizeof why, "bootloader refused step %u: %s", op, n[2] < 7 ? names[n[2]] : "unknown error");
+        return why;
+    }
+}
+
+static int dfu_write(uint16_t conn, uint16_t handle, const void *data, uint16_t len)
+{
+    ota_arm();
+    int rc = ble_gattc_write_flat(conn, handle, data, len, dfu_gatt_cb, NULL);
+    return rc ? rc : ota_wait(10000);
+}
+
+/* Write without response, waiting out a full controller buffer. */
+static int dfu_send(uint16_t conn, const void *data, uint16_t len)
+{
+    int64_t until = esp_timer_get_time() + 5000000;
+    for (;;) {
+        int rc = ble_gattc_write_no_rsp_flat(conn, s_dfu_pkt, data, len);
+        if (rc != BLE_HS_ENOMEM && rc != BLE_HS_EBUSY) return rc;
+        if (esp_timer_get_time() > until || atomic_load(&s_dfu_conn) == BLE_HS_CONN_HANDLE_NONE) return rc;
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+}
+
+/* Finds the DFU service on conn and subscribes to its control point. */
+static const char *dfu_discover(uint16_t conn)
+{
+    s_dfu_svc_s = s_dfu_svc_e = s_dfu_cp = s_dfu_pkt = s_dfu_cccd = 0;
+    ota_arm();
+    if (ble_gattc_disc_svc_by_uuid(conn, &DFU_SVC.u, dfu_svc_cb, NULL) || ota_wait(10000) || !s_dfu_svc_s)
+        return "no DFU service on the node";
+    ota_arm();
+    if (ble_gattc_disc_all_chrs(conn, s_dfu_svc_s, s_dfu_svc_e, dfu_chr_cb, NULL) || ota_wait(10000) || !s_dfu_cp)
+        return "DFU control point not found";
+    ota_arm();
+    if (ble_gattc_disc_all_dscs(conn, s_dfu_cp, s_dfu_svc_e, dfu_dsc_cb, NULL) || ota_wait(10000) || !s_dfu_cccd)
+        return "DFU control point cannot notify";
+    static const uint8_t on[2] = {1, 0};
+    return dfu_write(conn, s_dfu_cccd, on, 2) ? "DFU notifications refused" : NULL;
+}
+
+static int board_family_of(const char *model)
+{
+    char m[sizeof s_dfu_model];
+    size_t i = 0;
+    for (; model[i] && i < sizeof m - 1; i++) m[i] = (char)tolower((unsigned char)model[i]);
+    m[i] = 0;
+    if (strstr(m, "xiao")) return FAM_XIAO;
+    if (strstr(m, "4631") || strstr(m, "wisblock")) return FAM_RAK;
+    if (strstr(m, "promicro") || strstr(m, "pro_micro") || strstr(m, "pro micro") || strstr(m, "nice") || strstr(m, "supermini"))
+        return FAM_PROMICRO;
+    return FAM_NONE;
+}
+
+/* Asks the running node to restart into its bootloader, over the bridge's link. */
+static const char *dfu_trigger(void)
+{
+    uint16_t conn = (uint16_t)atomic_load(&s_conn);
+    if (conn == BLE_HS_CONN_HANDLE_NONE) return NULL;   /* maybe already in the bootloader: look for it */
+    for (int i = 0; i < 250 && s_gatt_busy; i++) vTaskDelay(pdMS_TO_TICKS(20));
+    const char *why = dfu_discover(conn);
+    if (why) return why;
+    static const uint8_t start[2] = {0x01, 0x04};   /* START_DFU, application */
+    int rc = dfu_write(conn, s_dfu_cp, start, 2);
+    if (rc == BLE_HS_ERR_ATT_BASE + BLE_ATT_ERR_INSUFFICIENT_AUTHEN || rc == BLE_HS_ERR_ATT_BASE + BLE_ATT_ERR_INSUFFICIENT_ENC)
+        return "the node refused: its Bluetooth must use a fixed PIN for updates";
+    for (int i = 0; i < 100 && atomic_load(&s_conn) != BLE_HS_CONN_HANDLE_NONE; i++) vTaskDelay(pdMS_TO_TICKS(100));
+    if (atomic_load(&s_conn) != BLE_HS_CONN_HANDLE_NONE) return "the node did not restart into its bootloader";
+    return NULL;
+}
+
+/* Bootloader found, connected and identified; returns the DFU link or NONE. */
+static const char *dfu_connect(int family, uint16_t *out)
+{
+    atomic_store(&s_dfu_found_ok, false);
+    struct ble_gap_disc_params p = {.itvl = 0x60, .window = 0x30, .filter_duplicates = 1, .passive = 1};
+    ota_arm();
+    if (ble_gap_disc(s_own_addr_type, 40000, &p, dfu_gap_event, NULL) != 0) return "scan for the bootloader not started";
+    if (ota_wait(41000) || !atomic_load(&s_dfu_found_ok)) return "the node's bootloader was not found within 40 s";
+    static const struct ble_gap_conn_params cp = {
+        .scan_itvl = 0x60, .scan_window = 0x30, .itvl_min = 6, .itvl_max = 12, .latency = 0,
+        .supervision_timeout = 400, .min_ce_len = 0, .max_ce_len = 0};
+    xQueueReset(s_dfu_notes);
+    atomic_store(&s_dfu_mtu, 23);
+    ota_arm();
+    if (ble_gap_connect(s_own_addr_type, &s_dfu_found, 15000, &cp, dfu_gap_event, NULL) != 0 || ota_wait(16000))
+        return "could not connect to the bootloader";
+    uint16_t conn = (uint16_t)atomic_load(&s_dfu_conn);
+    *out = conn;
+    ota_arm();
+    if (ble_gattc_exchange_mtu(conn, dfu_mtu_cb, NULL) == 0) ota_wait(5000);
+    s_dfu_model[0] = 0;
+    ble_uuid16_t model_uuid = BLE_UUID16_INIT(0x2A24);
+    ota_arm();
+    if (ble_gattc_read_by_uuid(conn, 1, 0xffff, &model_uuid.u, dfu_model_cb, NULL) == 0) ota_wait(5000);
+    int found = s_dfu_model[0] ? board_family_of(s_dfu_model) : FAM_NONE;
+    if (found != FAM_NONE && found != family) {
+        static char why[96];
+        snprintf(why, sizeof why, "the bootloader says \"%s\", not the chosen board: nothing written", s_dfu_model);
+        return why;
+    }
+    const char *why = dfu_discover(conn);
+    if (why) return why;
+    return NULL;
+}
+
+/* The legacy DFU upload: START, init packet, image with receipts, VALIDATE, ACTIVATE. */
+static const char *dfu_upload(uint16_t conn, const uint8_t *bin, size_t bin_len, const uint8_t *dat, size_t dat_len)
+{
+    uint8_t sizes[12] = {0};
+    for (int i = 0; i < 4; i++) sizes[8 + i] = (uint8_t)(bin_len >> (8 * i));
+    static const uint8_t start[2] = {0x01, 0x04};
+    int rc = dfu_write(conn, s_dfu_cp, start, 2);
+    if (rc == BLE_HS_ERR_ATT_BASE + BLE_ATT_ERR_INSUFFICIENT_AUTHEN || rc == BLE_HS_ERR_ATT_BASE + BLE_ATT_ERR_INSUFFICIENT_ENC) {
+        ota_arm();
+        if (ble_gap_security_initiate(conn) != 0 || ota_wait(20000)) return "the bootloader wants encryption, which failed";
+        rc = dfu_write(conn, s_dfu_cp, start, 2);
+    }
+    if (rc) return "the bootloader refused the start";
+    if (dfu_send(conn, sizes, sizeof sizes)) return "image size not sent";
+    ota_say(-1, "Erasing the node's old firmware");
+    const char *why = dfu_response(0x01, 90000);   /* the bootloader erases first */
+    if (why) return why;
+    static const uint8_t init_start[2] = {0x02, 0x00}, init_end[2] = {0x02, 0x01};
+    if (dfu_write(conn, s_dfu_cp, init_start, 2)) return "init packet refused";
+    for (size_t off = 0; off < dat_len; off += 20)
+        if (dfu_send(conn, dat + off, (uint16_t)(dat_len - off > 20 ? 20 : dat_len - off))) return "init packet not sent";
+    if (dfu_write(conn, s_dfu_cp, init_end, 2)) return "init packet refused";
+    if ((why = dfu_response(0x02, 10000))) return why;
+    static const uint8_t prn[3] = {0x08, NODE_OTA_PRN, 0x00}, receive[1] = {0x03};
+    if (dfu_write(conn, s_dfu_cp, prn, 3) || dfu_write(conn, s_dfu_cp, receive, 1)) return "the bootloader refused the image";
+    uint32_t mtu = atomic_load(&s_dfu_mtu);
+    uint16_t chunk = (uint16_t)((mtu > 23 ? (mtu - 3 > 244 ? 244 : mtu - 3) : 20) & ~3u);
+    if (chunk < 20) chunk = 20;
+    ota_say(-1, "Sending the image to the node (%u bytes in %u-byte packets)", (unsigned)bin_len, chunk);
+    size_t off = 0;
+    unsigned since = 0;
+    while (off < bin_len) {
+        uint16_t n = (uint16_t)(bin_len - off > chunk ? chunk : bin_len - off);
+        if (dfu_send(conn, bin + off, n)) return atomic_load(&s_dfu_conn) == BLE_HS_CONN_HANDLE_NONE ? "the link dropped while sending" : "a packet was not sent";
+        off += n;
+        atomic_store(&s_ota_progress, (unsigned)(off * 100 / bin_len));
+        if (++since == NODE_OTA_PRN && off < bin_len) {
+            since = 0;
+            uint8_t note[20];
+            for (;;) {
+                int r = dfu_note(note, 10000);
+                if (r == -1) return "no receipt from the bootloader";
+                if (r == -2) return "the link dropped while sending";
+                if (note[0] == 0x11) {
+                    if (rd32(note + 1) != off) return "the bootloader lost data (receipt mismatch)";
+                    break;
+                }
+                if (note[0] == 0x10) return "the bootloader stopped the transfer";
+            }
+        }
+    }
+    if ((why = dfu_response(0x03, 60000))) return why;
+    static const uint8_t validate[1] = {0x04}, activate[1] = {0x05};
+    if (dfu_write(conn, s_dfu_cp, validate, 1)) return "validation request refused";
+    if ((why = dfu_response(0x04, 60000))) return why;
+    dfu_write(conn, s_dfu_cp, activate, 1);   /* the node resets, maybe before answering */
+    for (int i = 0; i < 100 && atomic_load(&s_dfu_conn) != BLE_HS_CONN_HANDLE_NONE; i++) vTaskDelay(pdMS_TO_TICKS(100));
+    return NULL;
+}
+
+static void node_ota_task(void *arg)
+{
+    (void)arg;
+    int board = s_ota_board;
+    uint8_t *sums = heap_caps_malloc(NODE_OTA_SUMS_MAX + 1, MALLOC_CAP_SPIRAM);
+    uint8_t *zip = heap_caps_malloc(NODE_OTA_ZIP_MAX, MALLOC_CAP_SPIRAM);
+    char *url = heap_caps_malloc(1024, MALLOC_CAP_SPIRAM);
+    char version[24] = "", asset[128];
+    const char *why = NULL;
+    uint16_t dfu = BLE_HS_CONN_HANDLE_NONE;
+    bool touched_node = false;
+    if (!sums || !zip || !url) {why = "not enough memory"; goto end;}
+
+    ota_say(-1, "Looking up the latest FW+137 release");
+    if (ota_get(NODE_OTA_RELEASES "/latest", NULL, 0, url) != 0 || !strstr(url, "/releases/tag/v")) {
+        why = "the latest release could not be found (no internet?)";
+        goto end;
+    }
+    snprintf(version, sizeof version, "%s", strstr(url, "/releases/tag/v") + 15);
+    for (char *p = version; *p; p++) if (!isalnum((unsigned char)*p) && *p != '.') {*p = 0; break;}
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    snprintf(s_ota_version, sizeof s_ota_version, "%s", version);
+    xSemaphoreGive(s_lock);
+    snprintf(asset, sizeof asset, "firmware-%s_bleudp-%s-ota.zip", NODE_OTA_BOARDS[board].env, version);
+
+    ota_say(-1, "Downloading %s", asset);
+    snprintf(url, 1024, NODE_OTA_RELEASES "/download/v%s/SHA256SUMS.txt", version);
+    long sums_len = ota_get(url, sums, NODE_OTA_SUMS_MAX, NULL);
+    uint8_t want[32], got[32];
+    if (sums_len <= 0) {why = "SHA256SUMS.txt not downloaded"; goto end;}
+    sums[sums_len] = 0;
+    if (!sums_lookup((const char *)sums, asset, want)) {why = "this board has no bridge build in the release"; goto end;}
+    snprintf(url, 1024, NODE_OTA_RELEASES "/download/v%s/%s", version, asset);
+    long zip_len = ota_get(url, zip, NODE_OTA_ZIP_MAX, NULL);
+    if (zip_len <= 0) {why = "the package was not downloaded"; goto end;}
+    if (mbedtls_md(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), zip, (size_t)zip_len, got) != 0 || memcmp(want, got, 32)) {
+        why = "the package does not match its SHA-256: nothing sent to the node";
+        goto end;
+    }
+    const uint8_t *bin, *dat;
+    size_t bin_len, dat_len;
+    if (!zip_entry(zip, (size_t)zip_len, ".bin", &bin, &bin_len) || !zip_entry(zip, (size_t)zip_len, ".dat", &dat, &dat_len) ||
+        dat_len < 14 || dat_len > 64 || bin_len < 1024) {
+        why = "the package has no usable image";
+        goto end;
+    }
+
+    /* From here the bridge stands aside: no scans, no frames, no TCP client. */
+    atomic_store(&s_ota_active, true);
+    ble_gap_disc_cancel();
+    uint16_t conn = (uint16_t)atomic_load(&s_conn);
+    struct ble_gap_conn_desc desc;
+    if (conn != BLE_HS_CONN_HANDLE_NONE && ble_gap_conn_find(conn, &desc) == 0) {s_ota_node = desc.peer_ota_addr; s_ota_node_known = true;}
+    if (!s_ota_node_known) {why = "connect the gateway to the node first"; goto end;}
+    ota_say(-1, "Restarting the node into its bootloader");
+    touched_node = true;
+    if ((why = dfu_trigger())) goto end;
+    ota_say(-1, "Looking for the node's bootloader");
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    if ((why = dfu_connect(NODE_OTA_BOARDS[board].family, &dfu))) goto end;
+    why = dfu_upload(dfu, bin, bin_len, dat, dat_len);
+
+end:
+    dfu = (uint16_t)atomic_load(&s_dfu_conn);
+    if (dfu != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(dfu, BLE_ERR_REM_USER_CONN_TERM);
+    if (why) ota_say(OTA_FAILED, "Not updated: %s.%s", why,
+                     touched_node ? " The node may wait in its bootloader: try again, or flash it over USB." : "");
+    else ota_say(OTA_DONE, "Updated to %s. The node restarts and the gateway connects to it again.", version);
+    free(sums);
+    free(zip);
+    free(url);
+    atomic_store(&s_ota_active, false);
+    scan_later(why ? RECONNECT_MS : 8000);
+    vTaskDeleteWithCaps(NULL);
+}
+
+/* Starts the update worker for a board env; NULL, or why not. */
+static const char *node_update_begin(const char *env)
+{
+    int board = -1;
+    for (unsigned i = 0; i < NODE_OTA_BOARD_COUNT; i++) if (!strcmp(env, NODE_OTA_BOARDS[i].env)) board = (int)i;
+    const char *why = NULL;
+    if (board < 0) why = "unknown board";
+    else if (!s_stack_started || !current().enabled) why = "the bridge is off";
+    else if (atomic_load(&s_ota_phase) == OTA_RUNNING) why = "an update is already running";
+    else if (atomic_load(&s_conn) == BLE_HS_CONN_HANDLE_NONE && !s_ota_node_known) why = "connect the gateway to the node first";
+    if (!why && !s_ota_sem) s_ota_sem = xSemaphoreCreateBinary();
+    if (!why && !s_dfu_notes) s_dfu_notes = xQueueCreateWithCaps(8, 20, MALLOC_CAP_SPIRAM);
+    if (!why && (!s_ota_sem || !s_dfu_notes)) why = "not enough memory";
+    if (!why) {
+        s_ota_board = board;
+        atomic_store(&s_ota_progress, 0);
+        ota_say(OTA_RUNNING, "Starting");
+        if (xTaskCreateWithCaps(node_ota_task, "node_ota", 16384, NULL, 4, NULL, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+            ota_say(OTA_FAILED, "Not started: not enough memory");
+            why = "not enough memory";
+        }
+    }
+    return why;
+}
+
+/* {"node_update": "<board env>"} from the card. */
+static esp_err_t start_node_update(httpd_req_t *req, const char *env)
+{
+    const char *why = node_update_begin(env);
+    httpd_resp_set_type(req, "application/json");
+    if (why) {
+        httpd_resp_set_status(req, "409 Conflict");
+        char text[128];
+        snprintf(text, sizeof text, "{\"ok\":false,\"error\":\"%s\"}", why);
+        return httpd_resp_sendstr(req, text);
+    }
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+/* Console: node_update <board env>, for a gateway without its web UI at hand. */
+static int cmd_node_update(int argc, char **argv)
+{
+    if (argc != 2) {
+        puts("usage: node_update <board>: seeed_xiao_nrf52840_kit | rak4631 | nrf52_promicro_diy_tcxo | rak_killer_v2");
+        return 1;
+    }
+    const char *why = node_update_begin(argv[1]);
+    puts(why ? why : "node update started; progress in the log (node update: ...)");
+    return why ? 1 : 0;
+}
+
+void ble_bridge_register_console(void)
+{
+    const esp_console_cmd_t cmd = {
+        .command = "node_update",
+        .help = "Update the bridged nRF52 node to the latest FW+137 bridge build over Bluetooth",
+        .hint = "<board>",
+        .func = cmd_node_update,
+    };
+    (void)esp_console_cmd_register(&cmd);
+}
+
+static void add_node_update_json(cJSON *root)
+{
+    cJSON *u = cJSON_AddObjectToObject(root, "node_update");
+    if (!u) return;
+    static const char *const phases[] = {"idle", "running", "done", "failed"};
+    int phase = atomic_load(&s_ota_phase);
+    cJSON_AddStringToObject(u, "state", phases[phase & 3]);
+    cJSON_AddNumberToObject(u, "progress", atomic_load(&s_ota_progress));
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    cJSON_AddStringToObject(u, "text", s_ota_text);
+    cJSON_AddStringToObject(u, "version", s_ota_version);
+    xSemaphoreGive(s_lock);
+    cJSON *boards = cJSON_AddArrayToObject(u, "boards");
+    for (unsigned i = 0; boards && i < NODE_OTA_BOARD_COUNT; i++) {
+        cJSON *b = cJSON_CreateObject();
+        if (!b) break;
+        cJSON_AddStringToObject(b, "env", NODE_OTA_BOARDS[i].env);
+        cJSON_AddStringToObject(b, "label", NODE_OTA_BOARDS[i].label);
+        cJSON_AddItemToArray(boards, b);
+    }
+}
+
 static void apply(bool forget_bonds)
 {
     cfg_t c = current();
@@ -1111,7 +1797,17 @@ static esp_err_t get_bridge(httpd_req_t *req)
     cJSON_AddStringToObject(root, "proxy_peer", s_api_peer);
     xSemaphoreGive(s_lock);
     if (!c.any) format_addr(c.addr, addr, sizeof addr);
+    char skipping[18] = "";
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_user_skip_set && c.any) {
+        uint8_t a[6];
+        for (int i = 0; i < 6; i++) a[i] = s_user_skip.val[5 - i];
+        format_addr(a, skipping, sizeof skipping);
+    }
+    xSemaphoreGive(s_lock);
     cJSON_AddBoolToObject(root, "enabled", c.enabled);
+    cJSON_AddStringToObject(root, "skipping", skipping);
+    add_node_update_json(root);
     cJSON_AddStringToObject(root, "address", addr);
     cJSON_AddBoolToObject(root, "pin_set", c.has_pin);
     cJSON_AddBoolToObject(root, "connected", atomic_load(&s_ready));
@@ -1143,6 +1839,30 @@ static esp_err_t get_bridge(httpd_req_t *req)
 
 /* {"enabled": bool, "address": "" | "AA:BB:CC:DD:EE:FF", "pin": optional "" (none) | "123456",
  *  "tcp_proxy": optional bool} */
+/* {"disconnect": true}: drops the node's link. With an empty address the node
+ * is skipped until the next save or restart; with an address the gateway
+ * connects to it again. */
+static esp_err_t disconnect_by_hand(httpd_req_t *req)
+{
+    uint16_t conn = (uint16_t)atomic_load(&s_conn);
+    httpd_resp_set_type(req, "application/json");
+    if (!s_stack_started || conn == BLE_HS_CONN_HANDLE_NONE) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"no node is connected\"}");
+    }
+    bool skip = current().any;
+    struct ble_gap_conn_desc d;
+    if (skip && ble_gap_conn_find(conn, &d) == 0) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        s_user_skip = d.peer_ota_addr;
+        s_user_skip_set = true;
+        xSemaphoreGive(s_lock);
+    }
+    ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+    ESP_LOGI(TAG, "disconnected by hand%s", skip ? ", node skipped" : "");
+    return httpd_resp_sendstr(req, skip ? "{\"ok\":true,\"skipped\":true}" : "{\"ok\":true,\"skipped\":false}");
+}
+
 static esp_err_t post_bridge(httpd_req_t *req)
 {
     if (web_ui_require_auth(req) != ESP_OK) return ESP_FAIL;
@@ -1152,6 +1872,17 @@ static esp_err_t post_bridge(httpd_req_t *req)
     while (ok && received < total) {int n = httpd_req_recv(req, body + received, total - received); if (n <= 0) ok = false; else received += n;}
     body[ok ? received : 0] = 0;
     cJSON *root = ok ? json_guard_parse(body) : NULL;
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "disconnect"))) {
+        cJSON_Delete(root);
+        return disconnect_by_hand(req);
+    }
+    const cJSON *update = cJSON_GetObjectItemCaseSensitive(root, "node_update");
+    if (cJSON_IsString(update)) {
+        char env[40];
+        snprintf(env, sizeof env, "%s", update->valuestring);
+        cJSON_Delete(root);
+        return start_node_update(req, env);
+    }
     char why[96] = "invalid request";
     cfg_t next = current(), before = next;
     const cJSON *enabled = cJSON_GetObjectItemCaseSensitive(root, "enabled");
@@ -1180,6 +1911,11 @@ static esp_err_t post_bridge(httpd_req_t *req)
         }
     }
     cJSON_Delete(root);
+    if (ok) {   /* a save ends a skip made with the Disconnect button */
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        s_user_skip_set = false;
+        xSemaphoreGive(s_lock);
+    }
     esp_err_t err = ESP_OK;
     bool changed = ok && memcmp(&before, &next, sizeof next) != 0;
     if (changed) {

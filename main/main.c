@@ -1652,6 +1652,9 @@ void app_main(void)
         };
         (void)esp_console_cmd_register(&sta_rename);
     }
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+    ble_bridge_register_console();
+#endif
 
     confirm_ota_startup(admin_start);
 }

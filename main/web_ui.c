@@ -26,6 +26,9 @@
 #include "cJSON.h"
 #include "lwip/ip4_addr.h"
 #include "lwip/sockets.h"
+#include "lwip/etharp.h"
+#include "lwip/tcpip.h"
+#include "mesh_relay.h"
 #include "sockaddr_ipv4.h"
 #include "history.h"
 #include "storage_store.h"
@@ -2674,6 +2677,48 @@ static const httpd_uri_t uri_dhcp_reservations_save = {
 
 #define DHCP_LEASES_MAX_REPORT 16
 
+/* And137 fork: the lease table lives in RAM, so after a gateway restart a
+ * station that kept its address (DHCP INIT-REBOOT, or a static address) has
+ * no lease. Its address then comes from the ARP table, read in the lwIP
+ * thread (core locking is off). */
+typedef struct {
+    int n;
+    struct {uint8_t mac[6]; uint32_t ip;} e[ARP_TABLE_SIZE];
+    size_t n_probe;
+    uint32_t probe[8];
+} arp_snapshot_t;
+
+static void arp_snapshot_cb(void *ctx)
+{
+    arp_snapshot_t *snap = ctx;
+    snap->n = 0;
+    for (size_t i = 0; i < ARP_TABLE_SIZE; i++) {
+        ip4_addr_t *ip;
+        struct netif *nif;
+        struct eth_addr *eth;
+        if (!etharp_get_entry(i, &ip, &nif, &eth)) continue;
+        memcpy(snap->e[snap->n].mac, eth->addr, 6);
+        snap->e[snap->n].ip = ip->addr;
+        snap->n++;
+    }
+    /* A Meshtastic node that only sends multicast never ARPs the gateway: ask
+     * for the senders the relay saw, so the next refresh has their MAC. */
+    for (size_t k = 0; k < snap->n_probe; k++) {
+        bool known = false;
+        for (int j = 0; j < snap->n && !known; j++) known = snap->e[j].ip == snap->probe[k];
+        if (known) continue;
+        ip4_addr_t a = {.addr = snap->probe[k]};
+        struct netif *nif;
+        NETIF_FOREACH(nif) {
+            if (netif_is_up(nif) && !ip4_addr_isany_val(*netif_ip4_addr(nif)) &&
+                ip4_addr_netcmp(&a, netif_ip4_addr(nif), netif_ip4_netmask(nif))) {
+                etharp_request(nif, &a);
+                break;
+            }
+        }
+    }
+}
+
 static esp_err_t dhcp_leases_handler(httpd_req_t *req)
 {
     if (require_auth(req) != ESP_OK) return ESP_FAIL;
@@ -2689,6 +2734,10 @@ static esp_err_t dhcp_leases_handler(httpd_req_t *req)
     wifi_sta_list_t sta_list;
     memset(&sta_list, 0, sizeof sta_list);
     esp_wifi_ap_get_sta_list(&sta_list);
+
+    arp_snapshot_t arp = {0};
+    if (sta_list.num > 0) arp.n_probe = mesh_relay_recent_sources(arp.probe, 8);
+    if (sta_list.num > 0 && tcpip_callback_wait(arp_snapshot_cb, &arp) != ERR_OK) arp.n = 0;
 
     cJSON *root         = cJSON_CreateObject();
     cJSON *clients_arr  = cJSON_CreateArray();
@@ -2716,6 +2765,8 @@ static esp_err_t dhcp_leases_handler(httpd_req_t *req)
                 break;
             }
         }
+        for (int j = 0; !ip_nbo && j < arp.n; j++)
+            if (memcmp(arp.e[j].mac, sta->mac, 6) == 0) ip_nbo = arp.e[j].ip;
 
         const char *res_name = dhcp_reservations_lookup_name_by_mac(sta->mac);
         bool reserved        = dhcp_reservations_lookup(sta->mac) != 0;
@@ -4279,7 +4330,7 @@ static esp_err_t system_handler(httpd_req_t *req)
         cJSON_AddStringToObject(root, "idf_ver",    desc->idf_ver);
     }
     /* Product identity and exact source revisions. */
-    cJSON_AddStringToObject(root, "product", "RecoveryGateway");
+    cJSON_AddStringToObject(root, "product", "Mesh Gateway 137 (modified RecoveryGateway)");
     cJSON_AddStringToObject(root, "edition", "Mattboxx Edition");
     cJSON_AddStringToObject(root, "build_commit", MTG_BUILD_COMMIT);
     cJSON_AddStringToObject(root, "microlink_commit", MTG_MICROLINK_COMMIT);
@@ -5868,7 +5919,7 @@ static char *device_name_dup(void)
     char *s = nvs_param_get_str("dev_name");
     if (s && s[0]) return s;
     free(s);
-    return strdup("RecoveryGateway");
+    return strdup("Mesh Gateway 137");
 }
 
 static esp_err_t auth_status_handler(httpd_req_t *req)

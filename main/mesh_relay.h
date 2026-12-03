@@ -109,4 +109,8 @@ esp_err_t mesh_relay_register_http(httpd_handle_t server);
  * group on port 4403. */
 uint16_t mesh_relay_ble_port(void);
 #endif
+
+/* Up to max IPv4 addresses (network order) of local hosts that recently sent
+ * to a relayed group; returns how many. */
+size_t mesh_relay_recent_sources(uint32_t *out, size_t max);
 #endif

@@ -298,6 +298,40 @@ Updates: the BLE image's online update downloads `firmware-ble.bin`, so it
 stays a BLE image. Installing `firmware.bin` by hand switches to the standard
 image (the bridge settings stay in NVS).
 
+### Node firmware update over Bluetooth (from 3.1.0-mr12)
+
+The gateway can update the bridged node to the latest FW+137 bridge build
+without a phone or USB. Below the card's counters, pick the board the node
+really is (Xiao nRF52840 Kit, RAK4631, Pro-micro DIY or RAK Killer v2) and
+press *Update node firmware*.
+
+- The gateway downloads the latest
+  [firmware-plus137](https://github.com/And137/firmware-plus137/releases)
+  release for that board (`_bleudp` build, `-ota.zip`), checks it against the
+  release's `SHA256SUMS.txt` and sends it to the node over Bluetooth (Nordic
+  DFU). Where the bootloader reports the board model, the gateway checks it
+  too and stops on a mismatch.
+- It needs internet on the gateway and the node's fixed PIN. It takes 2–5
+  minutes; the bridge and the app port are off meanwhile. The node keeps its
+  settings.
+- Console: `node_update <board>` (`seeed_xiao_nrf52840_kit`, `rak4631`,
+  `nrf52_promicro_diy_tcxo`, `rak_killer_v2`).
+- The Meshtastic app cannot update a node it reaches through the gateway
+  over TCP (nRF52 boards take updates over Bluetooth or USB only); the Mesh+
+  137 app points to this card.
+
+Other changes in mr12:
+
+- **Disconnect** button on the card while a node is connected. With an empty
+  address the gateway then skips that node and looks for another one, until
+  the next save or restart.
+- The client list shows the IP address of a Meshtastic ESP32 node on the
+  gateway's access point even when it never asked the gateway for one:
+  the gateway probes the senders of relayed frames over ARP.
+- The web UI is called **Mesh Gateway 137** and uses blue accents; the setup
+  network of a new gateway is `MeshGateway137-Setup-XXXX`. The Bluetooth name
+  stays "Mesh gateway", which the node firmware recognises.
+
 ### Standard or BLE image
 
 Use the BLE image only for an nRF52 node. Gateways with Wi-Fi nodes only
@@ -383,6 +417,14 @@ W węzłach włącz Wi-Fi i **UDP broadcast**.
   węzłem przez Bluetooth ma pierwszeństwo i rozłącza aplikację na TCP; most
   UDP działa dalej. Port 4403 nie ma hasła, więc włączaj to tylko w zaufanej
   sieci.
+- **Aktualizacja węzła przez Bluetooth (od `3.1.0-mr12`):** na karcie
+  wybierz płytkę węzła i naciśnij *Update node firmware*. Bramka pobiera
+  najnowsze wydanie FW+137 (`_bleudp`) dla tej płytki, sprawdza SHA-256 i
+  wysyła je do węzła przez Bluetooth (2–5 minut, potrzebny internet i stały
+  PIN). Węzeł zachowuje ustawienia. Przycisk *Disconnect* rozłącza węzeł
+  (przy pustym adresie bramka pomija go do zapisu lub restartu). Lista
+  klientów pokazuje IP węzła ESP32 na punkcie dostępowym bramki. Panel
+  nazywa się teraz Mesh Gateway 137.
 - **Który obraz:** standardowy dla bramek z samymi węzłami Wi-Fi (ESP32), BLE
   tylko dla węzła nRF52. Włączony most zabiera około 30 KB pamięci
   wewnętrznej i połowę przepustowości Wi-Fi (tabela wyżej).

@@ -102,12 +102,12 @@ comes with esptool) or PuTTY. Keep the log of the first 30 seconds:
   show whether the P4 reaches the ESP32-C6;
 - the setup code is printed there as well.
 
-If `RecoveryGateway-Setup-XXXX` appears, Wi-Fi through the C6 works. If it
+If `MeshGateway137-Setup-XXXX` appears, Wi-Fi through the C6 works. If it
 does not appear, the C6 link failed: Ethernet is off on a new gateway, so
 the web UI cannot be reached, and the log is what shows the cause. Please
 send it with the report.
 
-Then set it up as any other gateway: join `RecoveryGateway-Setup-XXXX`, open
+Then set it up as any other gateway: join `MeshGateway137-Setup-XXXX`, open
 http://192.168.4.1/ and enter the setup code from the console (115200 baud on
 the UART port).
 
@@ -180,7 +180,7 @@ The card exists only in ESP32-P4 images.
   still reachable over Ethernet. The C6 can then be reflashed only through
   its serial pins.
 - **Names and the BOOT button.** The P4 has no Wi-Fi MAC of its own, so the
-  setup network name (`RecoveryGateway-Setup-XXXX`), the `.local` name and
+  setup network name (`MeshGateway137-Setup-XXXX`), the `.local` name and
   the MQTT id are derived from the P4's base MAC. The BOOT button used during
   setup is GPIO35 on this board, not GPIO0 as on the S3.
 - **Not available:** the microSD log. Its controller slot carries the
@@ -232,7 +232,7 @@ Files: `sdkconfig.defaults.esp32p4` (ESP-IDF applies it after
 - **Pierwszy start:** monitor portu szeregowego, 115200 bodów; zapisz log z
   pierwszych 30 sekund po RESET. Wpisy `H_`, `transport`, `sdio`, `rpc`
   pokazują, czy P4 łączy się z ESP32-C6. Jeśli sieć
-  `RecoveryGateway-Setup-XXXX` się nie pojawi, przyślij ten log.
+  `MeshGateway137-Setup-XXXX` się nie pojawi, przyślij ten log.
 - **Ethernet:** Network → Ethernet, włącz i wybierz SPI (W5500). Na tej
   płytce ta opcja obsługuje wbudowane gniazdo, a pola pinów są pomijane.
   Restart.
@@ -248,7 +248,7 @@ Files: `sdkconfig.defaults.esp32p4` (ESP-IDF applies it after
   zwalnia, ale nie pokazuje mocy nadajnika ani wersji C6, a WPA2-Enterprise i
   oszczędzanie energii mogą nie działać.
 - **Nazwa sieci i przycisk:** P4 nie ma własnego adresu MAC Wi-Fi, więc
-  końcówka nazwy `RecoveryGateway-Setup-XXXX` pochodzi z adresu MAC samego
+  końcówka nazwy `MeshGateway137-Setup-XXXX` pochodzi z adresu MAC samego
   P4. Przycisk BOOT to na tej płytce GPIO35.
 - **Wyniki testów** mile widziane: czy startuje, czy działa Wi-Fi i czy
   zestawia się tunel.

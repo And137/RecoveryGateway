@@ -82,5 +82,7 @@ bool ble_bridge_active(void);
 esp_err_t ble_bridge_register_http(httpd_handle_t server);
 /* mesh_relay -> node: copies the datagram into the send queue; never blocks. */
 void ble_bridge_send(const uint8_t *data, size_t len);
+/* Console command node_update (call after the console is up). */
+void ble_bridge_register_console(void);
 #endif
 #endif
