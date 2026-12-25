@@ -44,7 +44,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MESH_RELAY_MAX_PEERS 5
+#define MESH_RELAY_MAX_PEERS 10           /* a full mesh of up to 11 gateways */
 #define MESH_RELAY_MAX_GROUPS 4
 #define MESH_RELAY_HEADER_LEN 10
 #define MESH_RELAY_MAX_PAYLOAD 1400
@@ -54,7 +54,7 @@
 #define MESH_RELAY_DEFAULT_TUNNEL_PORT 4430
 #define MESH_RELAY_APP_PORT 4403             /* TCP: the Meshtastic app */
 #define MESH_RELAY_PEER_ROUTES 16            /* subnets kept per listed peer */
-#define MESH_RELAY_SEEN_SLOTS 32
+#define MESH_RELAY_SEEN_SLOTS 64
 #define MESH_RELAY_SEEN_WINDOW_MS 5000u
 #define MESH_RELAY_TEXT_LEN 96
 
@@ -75,7 +75,7 @@ typedef struct {
     uint8_t bridge;         /* 1 = copy local datagrams to the other groups of their port */
     uint8_t tailnet_tcp;    /* 1 = Tailnet sources that are not a listed peer may use TCP 4403 */
     uint8_t peer_tcp[MESH_RELAY_MAX_PEERS];        /* 1 = peers[i] may use TCP 4403; 0 for an empty slot */
-    uint8_t reserved[1];
+    uint8_t reserved[4];    /* zero; keeps the record free of padding */
 } mesh_relay_config_t;
 
 typedef struct {
@@ -152,6 +152,9 @@ esp_err_t mesh_relay_register_http(httpd_handle_t server);
  * group on port 4403. */
 uint16_t mesh_relay_ble_port(void);
 #endif
+/* Validates c and writes it as the saved settings without applying them (the
+ * first-boot setup, inside its settings transaction); used after a restart. */
+esp_err_t mesh_relay_store_for_reboot(const mesh_relay_config_t *c, char *why, size_t cap);
 
 /* Up to max IPv4 addresses (network order) of local hosts that recently sent
  * to a relayed group; returns how many. */

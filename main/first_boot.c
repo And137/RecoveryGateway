@@ -28,6 +28,7 @@
 #include "freertos/task.h"
 #include "json_guard.h"
 #include "lan_name.h"
+#include "mesh_relay.h"
 #include "psa/crypto.h"
 #include "mbedtls/md.h"
 #include "lwip/sockets.h"
@@ -47,7 +48,7 @@ int ml_x25519(unsigned char out[32], const unsigned char scalar[32], const unsig
 #else
 #define FB_BUTTON_GPIO GPIO_NUM_0      /* BOOT button on ESP32-S3 DevKit boards */
 #endif
-#define FB_BODY_MAX 4096
+#define FB_BODY_MAX 5120   /* hex of FB_MAX_PLAINTEXT plus the envelope */
 /* The watcher logs through the console/capture hooks (vfprintf), which needed
  * more than the original 3 KiB: a real board overflowed it on a BOOT press.
  * PSRAM stack, so internal RAM is unchanged; headroom reported in the state. */
@@ -323,6 +324,10 @@ static esp_err_t state_handler(httpd_req_t *req)
         if (eth.compiled) cJSON_AddItemToArray(ups, cJSON_CreateString("ethernet"));
         if (cell.compiled) cJSON_AddItemToArray(ups, cJSON_CreateString("cellular"));
     }
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+    /* And137 fork: the Meshtastic choice relays a Bluetooth node even without other gateways. */
+    cJSON_AddBoolToObject(root, "ble_node", true);
+#endif
     if (s_task) cJSON_AddNumberToObject(root, "presence_stack_free", uxTaskGetStackHighWaterMark(s_task));
     cJSON_AddNumberToObject(root, "pairing_window_s", (double)(FB_PENDING_TTL_US / 1000000ULL));
     if (st == FB_CLAIMED) {
@@ -515,6 +520,32 @@ static esp_err_t finish(httpd_req_t *req, const cJSON *cmd)
     if (!reason) reason = fb_check_login_server(server);
     if (!reason) reason = fb_check_hostname(host);
     if (!reason) reason = fb_check_lan_name(lan);
+    /* And137 fork, Meshtastic choice: the relay with both Meshtastic groups
+     * (224.0.0.69 and 239.0.0.69, port 4403) on the interface where the nodes
+     * are, the other gateways listed, and the app over TCP 4403 for the whole
+     * Tailnet or for nobody there. Off without another gateway, unless a
+     * Bluetooth node can be relayed. */
+    const cJSON *mesh = cJSON_GetObjectItem(cmd, "meshtastic");
+    mesh_relay_config_t relay = {0};
+    if (!reason && cJSON_IsObject(mesh)) {
+        const char *where = str_of(mesh, "interface"), *peers = str_of(mesh, "peers");
+        bool app = bool_of(mesh, "app_tcp", true), any = false;
+        mesh_relay_default_config(&relay);
+        if (where && strcmp(where, "uplink") && strcmp(where, "ap")) reason = "Meshtastic nodes: home network or gateway Wi-Fi";
+        else if (!mesh_relay_parse_peers(peers ? peers : "", relay.peers, why, sizeof why)) reason = why;
+        else {
+            relay.iface = where && !strcmp(where, "ap") ? MESH_RELAY_IF_AP : MESH_RELAY_IF_UPLINK;
+            relay.tailnet_tcp = app;
+            for (int i = 0; i < MESH_RELAY_MAX_PEERS; i++) {relay.peer_tcp[i] = app && relay.peers[i]; any = any || relay.peers[i];}
+#if CONFIG_TSR_BLE_MESH_BRIDGE
+            relay.enabled = 1;
+            (void)any;
+#else
+            relay.enabled = any;
+#endif
+            if (!mesh_relay_config_valid(&relay, why, sizeof why)) reason = why;
+        }
+    }
     if (reason) return send_error(req, "400 Bad Request", "invalid", reason);
     if (has_wifi && !wifi_setup_test_matches(ssid, wpw ? wpw : "")) {
         return send_error(req, "409 Conflict", "wifi_test_required",
@@ -564,11 +595,12 @@ static esp_err_t finish(httpd_req_t *req, const cJSON *cmd)
     memset(&cell, 0, sizeof cell);                         /* SIM PIN and APN password */
     if (e == ESP_OK && tz && *tz) e = nvs_param_set_str("tz", tz);
     if (e == ESP_OK) e = nvs_param_set_int("ts_adv_exit", exit_node ? 1 : 0);
+    if (e == ESP_OK && cJSON_IsObject(mesh)) e = mesh_relay_store_for_reboot(&relay, why, sizeof why);
     /* Roles chosen in the wizard: the dashboard highlights them in its goal
      * launcher. Only known ids are stored. */
     char roles[96] = "";
     const cJSON *rl = cJSON_GetObjectItem(cmd, "roles"), *r;
-    static const char *known[] = {"lan-tailnet", "subnet-router", "iot-ap", "wol", "home-assistant", "monitoring", "advanced"};
+    static const char *known[] = {"lan-tailnet", "subnet-router", "iot-ap", "wol", "home-assistant", "monitoring", "advanced", "meshtastic"};
     cJSON_ArrayForEach(r, rl) {
         for (size_t i = 0; cJSON_IsString(r) && i < sizeof known / sizeof known[0]; i++)
             if (!strcmp(r->valuestring, known[i]) && !strstr(roles, known[i])

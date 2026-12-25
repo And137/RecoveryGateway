@@ -10,8 +10,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Multicast relay between gateways (2026-11-27, And137): carries UDP multicast
   groups such as Meshtastic's `224.0.0.69:4403` and `239.0.0.69:4403` through
-  the Tailnet, bridges groups that share a port, off by default. Network →
-  Internet → Multicast relay, `/api/mesh-relay`. See
+  the Tailnet, bridges groups that share a port, off by default. Meshtastic
+  page (Network → Internet until mr13), `/api/mesh-relay`. See
   [docs/MULTICAST-RELAY.md](docs/MULTICAST-RELAY.md).
 - "Bridge groups on the same port" switch for the relay (mr2).
 - Relay peers in five separate fields, each with a "Meshtastic app (TCP 4403)"
@@ -19,6 +19,20 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   4403 through the tunnel, to the BLE bridge's proxy and to nodes behind the
   gateway; the local network is never filtered. Settings from mr12 keep their
   access (mr13).
+- Meshtastic page in the top bar (M+ icon) with the multicast relay and the
+  Meshtastic node over Bluetooth, which leave Network → Internet. Up to ten
+  relay peers, a full mesh of eleven gateways; a new field appears as the
+  previous one fills. Settings record v4: mr13 and older settings are kept
+  with their app access; going back to mr13 or older turns the relay off with
+  its defaults. Duplicate window 64 datagrams (mr14).
+- *Meshtastic gateway* choice in first-boot setup, first in the list: the
+  relay with both Meshtastic groups on the home network or on the gateway
+  Wi-Fi, the other gateways by Tailnet address (the relay stays off without
+  one, except in the BLE image) and the app over the Tailnet or the local
+  network only. With the app over the Tailnet it also shares the home network
+  or the gateway Wi-Fi with the Tailnet, shown before saving like the other
+  choices. A dashboard goal leads to the Meshtastic page. The encrypted setup
+  command may now be 2048 bytes (was 1536) (mr14).
 - Online updates come from And137/RecoveryGateway first; version `3.1.0-mr2`,
   where `-mr<N>` sorts above the same upstream version (mr2).
 - Experimental ESP32-P4 image for the Waveshare ESP32-P4-Nano (mr6, untested

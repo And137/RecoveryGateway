@@ -31,7 +31,7 @@ extern "C" {
 #define FB_PENDING_TTL_US   (600ULL * 1000000ULL)   /* pairing must be confirmed within 10 min */
 #define FB_CLAIMED_IDLE_US  (30ULL * 60ULL * 1000000ULL)
 #define FB_CODE_MAX_FAILS   5
-#define FB_MAX_PLAINTEXT    1536
+#define FB_MAX_PLAINTEXT    2048   /* And137 fork: from 1536 for the Meshtastic choice (ten gateway addresses) */
 
 typedef enum { FB_NONE = 0, FB_PENDING, FB_CLAIMED } fb_state_t;
 

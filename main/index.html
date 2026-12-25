@@ -2056,6 +2056,12 @@
         </svg>
         Tailscale
       </a>
+      <a class="nav-tab" role="tab" data-page="meshtastic" aria-selected="false" href="#meshtastic">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 18V6l5 7 5-7v12M19 9v6M16 12h6"/>
+        </svg>
+        Meshtastic
+      </a>
       <a class="nav-tab" role="tab" data-page="firewall" aria-selected="false" href="#firewall">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
@@ -2311,6 +2317,8 @@
         <p class="form-hint">Pick one or more; everything can be changed later.</p>
         <p class="fb-note"><span id="fb-ts-on">Tailscale connects after the restart with the key you entered.</span><span id="fb-ts-off">You are continuing without Tailscale. Choices that need it are saved and start working once you connect it on the Tailscale page.</span></p>
         <div class="fb-roles" id="fb-roles" role="group" aria-labelledby="fb-roles-title">
+          <h3 class="fb-goal">Meshtastic</h3>
+          <label class="fb-opt"><input type="checkbox" value="meshtastic"><span><b>Meshtastic gateway</b> <span class="badge badge-neutral">Tailscale optional</span><small>A ready setup: Meshtastic nodes on this network and behind your other gateways hear each other over the Tailnet, older (224.0.0.69) and current (239.0.0.69) firmware alike, and the app can reach them. Its settings appear below.</small><small class="fb-later">Check the relay, or pair a Bluetooth node, on the Meshtastic page.</small></span></label>
           <h3 class="fb-goal">Wake and check devices</h3>
           <p class="form-hint">Works without Tailscale: from this page, or from Telegram or ntfy once you set them up.</p>
           <label class="fb-opt"><input type="checkbox" value="wol"><span><b>Wake a NAS or PC</b> <span class="badge badge-success">No Tailscale needed</span><small>Send Wake-on-LAN, then check that the device and its service answer.</small><small class="fb-later">Save the device in Devices &amp; Recovery; for Telegram or ntfy, set them up in Automation → Notifications.</small></span></label>
@@ -2326,6 +2334,18 @@
           <label class="fb-opt"><input type="checkbox" value="advanced"><span><b>Advanced configuration</b><small>Show every setting on every page.</small></span></label>
         </div>
         <div class="fb-picked" id="fb-picked" aria-live="polite"></div>
+        <details class="fb-more" id="fb-mesh" hidden><summary><span><b>Meshtastic settings</b><small>Where the nodes are, other gateways, the app.</small></span></summary>
+        <div role="radiogroup" aria-label="Where the Meshtastic nodes are">
+          <label class="fb-opt"><input type="radio" name="fb-mesh-if" value="uplink" checked><span><b>Nodes on the home network</b><small>They use the same Wi-Fi or LAN as the gateway.</small></span></label>
+          <label class="fb-opt"><input type="radio" name="fb-mesh-if" value="ap"><span><b>Nodes on the gateway's own Wi-Fi</b><small>They join the gateway's Wi-Fi, which then stays on.</small></span></label>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="fb-mesh-peers">Other gateways</label>
+          <input class="input mono" id="fb-mesh-peers" maxlength="200" autocomplete="off" spellcheck="false" placeholder="100.64.0.2, 100.64.0.3">
+          <span class="auth-hint">Their Tailnet addresses, up to 10, comma-separated; give each of them this gateway's address the same way. Leave it empty for a single gateway and add them later on the Meshtastic page.</span>
+        </div>
+        <label class="fb-opt"><input type="checkbox" id="fb-mesh-app" checked><span><b>Meshtastic app over the Tailnet</b><small>Phones and computers in the Tailnet may connect the app to the nodes (TCP 4403). The local network always can.</small></span></label>
+        </details>
         <details class="fb-more" id="fb-net"><summary><span><b>Network options</b><small>Share networks with the Tailnet, exit node.</small></span><span class="badge badge-neutral" id="fb-net-n"></span></summary>
         <label class="fb-opt" id="fb-share-lan-row"><input type="checkbox" id="fb-share-lan"><span><b>Share my home network with the tailnet</b> <span class="badge badge-info">Needs Tailscale</span><small>Advertises the home LAN as a subnet route; approve it in the admin console. Needs a successful Wi-Fi test.</small></span></label>
         <label class="fb-opt"><input type="checkbox" id="fb-share-ap" checked><span><b>Share the gateway's own Wi-Fi network</b> <span class="badge badge-info">Needs Tailscale</span><small>Devices connected to the gateway's Wi-Fi can reach the tailnet and be reached from it.</small></span></label>
@@ -2976,77 +2996,6 @@
         </div>
       </div>
 
-      <!-- ===== Multicast relay between gateways ===== -->
-      <div class="card mt-4" id="mrelay-card">
-        <div class="card-header"><div class="card-header-left"><span class="card-title">Multicast relay</span></div><span class="badge badge-neutral" id="mrelay-badge">Off</span></div>
-        <div class="card-body">
-          <p class="form-hint">Carries UDP multicast groups between gateways through the Tailnet, for example Meshtastic's <code>224.0.0.69:4403</code> and <code>239.0.0.69:4403</code>, so devices on both sides hear each other. Groups are joined on one local interface; each datagram goes by unicast to every peer gateway, which sends it to the same group on its own side. Set it up the same way on every gateway, each listing all the others. The Tailnet policy must allow UDP on the tunnel port between them. Off by default; while off nothing runs.</p>
-          <div class="check-group"><label><input type="checkbox" id="mrelay-enabled"> Relay multicast between gateways</label></div>
-          <div class="grid grid-cols-2">
-            <div class="form-group"><label class="form-label" for="mrelay-iface">Local interface</label>
-              <select class="input" id="mrelay-iface"><option value="uplink">Uplink (the network this gateway joins)</option><option value="ap">Gateway Wi-Fi (AP)</option></select>
-              <span class="form-hint">Where the devices are. Only one: listening on both would relay the gateway's own networks to each other.</span></div>
-            <div class="form-group"><label class="form-label" for="mrelay-groups">Groups</label><input class="input mono" id="mrelay-groups" placeholder="224.0.0.69:4403, 239.0.0.69:4403" autocomplete="off">
-              <span class="form-hint">Multicast address and port, up to 4, comma-separated. Groups on the same port are bridged to each other. Meshtastic: <code>224.0.0.69:4403, 239.0.0.69:4403</code> (older and stock firmware use 224, current FW+ 239).</span></div>
-            <div class="form-group"><label class="form-label" for="mrelay-port">Tunnel port</label><input class="input mono" id="mrelay-port" type="number" min="1" max="65535" placeholder="4430">
-              <span class="form-hint">UDP port the gateways use between themselves; the same on all of them.</span></div>
-          </div>
-          <div class="form-group" id="mrelay-peers"><span class="form-label">Peer gateways</span>
-            <div class="mrelay-peer"><input class="input mono" id="mrelay-peer-0" placeholder="100.64.0.2" autocomplete="off" aria-label="Peer gateway 1"><div class="check-group"><label><input type="checkbox" id="mrelay-tcp-0" aria-label="Peer gateway 1: Meshtastic app (TCP 4403)"> Meshtastic app (TCP 4403)</label></div></div>
-            <div class="mrelay-peer"><input class="input mono" id="mrelay-peer-1" autocomplete="off" aria-label="Peer gateway 2"><div class="check-group"><label><input type="checkbox" id="mrelay-tcp-1" aria-label="Peer gateway 2: Meshtastic app (TCP 4403)"> Meshtastic app (TCP 4403)</label></div></div>
-            <div class="mrelay-peer"><input class="input mono" id="mrelay-peer-2" autocomplete="off" aria-label="Peer gateway 3"><div class="check-group"><label><input type="checkbox" id="mrelay-tcp-2" aria-label="Peer gateway 3: Meshtastic app (TCP 4403)"> Meshtastic app (TCP 4403)</label></div></div>
-            <div class="mrelay-peer"><input class="input mono" id="mrelay-peer-3" autocomplete="off" aria-label="Peer gateway 4"><div class="check-group"><label><input type="checkbox" id="mrelay-tcp-3" aria-label="Peer gateway 4: Meshtastic app (TCP 4403)"> Meshtastic app (TCP 4403)</label></div></div>
-            <div class="mrelay-peer"><input class="input mono" id="mrelay-peer-4" autocomplete="off" aria-label="Peer gateway 5"><div class="check-group"><label><input type="checkbox" id="mrelay-tcp-4" aria-label="Peer gateway 5: Meshtastic app (TCP 4403)"> Meshtastic app (TCP 4403)</label></div></div>
-            <span class="form-hint">Tailnet IPv4 address of another gateway, one per field, up to 5. With the Bluetooth bridge for a Meshtastic node (BLE image) the list may stay empty. Ticked: that gateway and the devices in the subnets it advertises may also connect the Meshtastic app over TCP port 4403 to the nodes this gateway serves (the Bluetooth node and Wi-Fi nodes behind it). Unticked: the multicast relay only.</span></div>
-          <div class="check-group"><label><input type="checkbox" id="mrelay-tailnet-tcp"> Other Tailnet devices: Meshtastic app (TCP 4403)</label></div>
-          <span class="form-hint">Tailnet addresses that are not a peer above, for example a phone with the Tailscale app. The local network (uplink and gateway Wi-Fi) can always connect. The peer flags and this switch apply with the relay off too; the Tailnet policy still has to allow the connection.</span>
-          <div class="check-group"><label><input type="checkbox" id="mrelay-bridge"> Bridge groups on the same port</label></div>
-          <span class="form-hint">On: a datagram heard here is also sent to the other groups of its port on this side, so older and current Meshtastic nodes on the same network hear each other. Off: it goes only to the peer gateways. Datagrams from peers always go to every group of their port.</span>
-          <div class="stat-row"><span class="stat-label">Sent to peers</span><span class="stat-value mono" id="mrelay-out">—</span></div>
-          <div class="stat-row"><span class="stat-label">Received from peers</span><span class="stat-value mono" id="mrelay-in">—</span></div>
-          <div class="stat-row"><span class="stat-label">Dropped</span><span class="stat-value mono" id="mrelay-drop">—</span></div>
-          <div class="stat-row"><span class="stat-label">App blocked (TCP 4403)</span><span class="stat-value mono" id="mrelay-tcp-blocked">—</span></div>
-          <p class="form-hint" id="mrelay-status" role="status">Loading…</p>
-        </div>
-        <div class="form-footer">
-          <span class="form-footer-hint">The LAN sees the gateway as the sender of relayed datagrams.</span>
-          <div class="form-footer-actions"><button class="btn btn-primary btn-md" id="mrelay-save" type="button" disabled>Save</button></div>
-        </div>
-      </div>
-      <div class="card mt-4" id="bleb-card" hidden>
-        <div class="card-header"><div class="card-header-left"><span class="card-title">Meshtastic node over Bluetooth</span></div><span class="badge badge-neutral" id="bleb-badge">Off</span></div>
-        <div class="card-body">
-          <p class="form-hint">Connects over Bluetooth to one nRF52 Meshtastic node running a FW+137 <code>_bleudp</code> firmware variant and puts its mesh traffic on <code>239.0.0.69:4403</code> / <code>224.0.0.69:4403</code> through the multicast relay above, as if the node had Wi-Fi. Turn the relay on with the group of port 4403; peer gateways are optional here. The node must be within Bluetooth range. With FW+137 build 1379 or later a phone can connect to the node over Bluetooth next to the gateway. Off by default; while off, Bluetooth stays off.</p>
-          <div class="check-group"><label><input type="checkbox" id="bleb-enabled"> Bridge a Meshtastic node over Bluetooth</label></div>
-          <div class="grid grid-cols-2">
-            <div class="form-group"><label class="form-label" for="bleb-address">Node address</label><input class="input mono" id="bleb-address" placeholder="empty = first node found" autocomplete="off">
-              <span class="form-hint">Bluetooth address like <code>AA:BB:CC:DD:EE:FF</code>, or empty to use the first node that offers the bridge.</span></div>
-            <div class="form-group"><label class="form-label" for="bleb-pin">Bluetooth PIN</label><input class="input mono" id="bleb-pin" inputmode="numeric" maxlength="6" placeholder="" autocomplete="off">
-              <span class="form-hint">The node's fixed PIN (Meshtastic: Bluetooth → Pairing mode "Fixed PIN"). Leave empty to keep the saved PIN.</span></div>
-          </div>
-          <div class="check-group"><label><input type="checkbox" id="bleb-nopin"> The node uses no PIN</label></div>
-          <div class="check-group"><label><input type="checkbox" id="bleb-proxy"> Meshtastic app through the gateway (TCP port 4403)</label></div>
-          <p class="form-hint">The app connects to the gateway's address as to a Wi-Fi node and reaches this node over Bluetooth. Needs FW+137 build 13710 or later. Works while no phone is connected to the node over Bluetooth; a phone that connects takes over. The port has no password: anyone who can reach the gateway on port 4403 can control the node. From the Tailnet only the peers ticked in the multicast relay card and, if allowed there, other Tailnet devices get through; the local network always does. Off by default.</p>
-          <div class="stat-row"><span class="stat-label">Node</span><span class="stat-value mono" id="bleb-node">—</span></div>
-          <div class="stat-row"><span class="stat-label">From the node</span><span class="stat-value mono" id="bleb-in">—</span></div>
-          <div class="stat-row"><span class="stat-label">To the node</span><span class="stat-value mono" id="bleb-out">—</span></div>
-          <div class="stat-row"><span class="stat-label">Dropped</span><span class="stat-value mono" id="bleb-drop">—</span></div>
-          <div class="stat-row"><span class="stat-label">App through the gateway</span><span class="stat-value mono" id="bleb-proxy-state">—</span></div>
-          <p class="form-hint" id="bleb-status" role="status">Loading…</p>
-          <div id="bleb-ota" hidden>
-            <div class="form-row" style="align-items:flex-end">
-              <div class="form-group"><label class="form-label" for="bleb-ota-board">Node firmware update (FW+137 bridge build)</label><select class="input" id="bleb-ota-board"></select></div>
-              <div class="form-group"><button class="btn btn-secondary btn-md" id="bleb-ota-start" type="button">Update node firmware</button></div>
-            </div>
-            <p class="form-hint">The gateway downloads the latest FW+137 release for this board, checks its SHA-256 and sends it to the node over Bluetooth (2-5 minutes). The node keeps its settings. Needs the node's fixed PIN. The bridge and the app port are off meanwhile.</p>
-            <p class="form-hint" id="bleb-ota-state" role="status" hidden></p>
-          </div>
-        </div>
-        <div class="form-footer">
-          <span class="form-footer-hint">A changed address or PIN removes the saved pairing.</span>
-          <div class="form-footer-actions"><button class="btn btn-secondary btn-md" id="bleb-disconnect" type="button" hidden title="With an empty address the gateway then skips this node until the next save or restart">Disconnect</button><button class="btn btn-primary btn-md" id="bleb-save" type="button" disabled>Save</button></div>
-        </div>
-      </div>
       </div>
 
       <div class="subpage" data-sub="wifi" role="tabpanel" aria-label="Gateway Wi-Fi">
@@ -3605,6 +3554,86 @@
           </div>
         </div>
       </div>
+      </div>
+    </div>
+
+    <!-- =================================================================
+         MESHTASTIC PAGE (And137 fork): relay between gateways, app access
+         over the Tailnet, Meshtastic node over Bluetooth
+         =============================================================== -->
+    <div class="page-section" id="page-meshtastic">
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1 class="page-title">Meshtastic</h1>
+          <p class="page-subtitle">Nodes of this network and of the other gateways, as one mesh</p>
+        </div>
+      </div>
+      <!-- ===== Multicast relay between gateways ===== -->
+      <div class="card" id="mrelay-card">
+        <div class="card-header"><div class="card-header-left"><span class="card-title">Multicast relay</span></div><span class="badge badge-neutral" id="mrelay-badge">Off</span></div>
+        <div class="card-body">
+          <p class="form-hint">Carries UDP multicast groups between gateways through the Tailnet, for example Meshtastic's <code>224.0.0.69:4403</code> and <code>239.0.0.69:4403</code>, so devices on both sides hear each other. Groups are joined on one local interface; each datagram goes by unicast to every peer gateway, which sends it to the same group on its own side. Set it up the same way on every gateway, each listing all the others. The Tailnet policy must allow UDP on the tunnel port between them. Off by default; while off nothing runs.</p>
+          <div class="check-group"><label><input type="checkbox" id="mrelay-enabled"> Relay multicast between gateways</label></div>
+          <div class="grid grid-cols-2">
+            <div class="form-group"><label class="form-label" for="mrelay-iface">Local interface</label>
+              <select class="input" id="mrelay-iface"><option value="uplink">Uplink (the network this gateway joins)</option><option value="ap">Gateway Wi-Fi (AP)</option></select>
+              <span class="form-hint">Where the devices are. Only one: listening on both would relay the gateway's own networks to each other.</span></div>
+            <div class="form-group"><label class="form-label" for="mrelay-groups">Groups</label><input class="input mono" id="mrelay-groups" placeholder="224.0.0.69:4403, 239.0.0.69:4403" autocomplete="off">
+              <span class="form-hint">Multicast address and port, up to 4, comma-separated. Groups on the same port are bridged to each other. Meshtastic: <code>224.0.0.69:4403, 239.0.0.69:4403</code> (older and stock firmware use 224, current FW+ 239).</span></div>
+            <div class="form-group"><label class="form-label" for="mrelay-port">Tunnel port</label><input class="input mono" id="mrelay-port" type="number" min="1" max="65535" placeholder="4430">
+              <span class="form-hint">UDP port the gateways use between themselves; the same on all of them.</span></div>
+          </div>
+          <div class="form-group" id="mrelay-peers"><span class="form-label">Peer gateways</span>
+            <div id="mrelay-peer-rows"></div>
+            <span class="form-hint">Tailnet IPv4 address of another gateway, one per field, up to 10; a new field appears as you fill one. With the Bluetooth bridge for a Meshtastic node (BLE image) the list may stay empty. Ticked: that gateway and the devices in the subnets it advertises may also connect the Meshtastic app over TCP port 4403 to the nodes this gateway serves (the Bluetooth node and Wi-Fi nodes behind it). Unticked: the multicast relay only.</span></div>
+          <div class="check-group"><label><input type="checkbox" id="mrelay-tailnet-tcp"> Other Tailnet devices: Meshtastic app (TCP 4403)</label></div>
+          <span class="form-hint">Tailnet addresses that are not a peer above, for example a phone with the Tailscale app. The local network (uplink and gateway Wi-Fi) can always connect. The peer flags and this switch apply with the relay off too; the Tailnet policy still has to allow the connection.</span>
+          <div class="check-group"><label><input type="checkbox" id="mrelay-bridge"> Bridge groups on the same port</label></div>
+          <span class="form-hint">On: a datagram heard here is also sent to the other groups of its port on this side, so older and current Meshtastic nodes on the same network hear each other. Off: it goes only to the peer gateways. Datagrams from peers always go to every group of their port.</span>
+          <div class="stat-row"><span class="stat-label">Sent to peers</span><span class="stat-value mono" id="mrelay-out">—</span></div>
+          <div class="stat-row"><span class="stat-label">Received from peers</span><span class="stat-value mono" id="mrelay-in">—</span></div>
+          <div class="stat-row"><span class="stat-label">Dropped</span><span class="stat-value mono" id="mrelay-drop">—</span></div>
+          <div class="stat-row"><span class="stat-label">App blocked (TCP 4403)</span><span class="stat-value mono" id="mrelay-tcp-blocked">—</span></div>
+          <p class="form-hint" id="mrelay-status" role="status">Loading…</p>
+        </div>
+        <div class="form-footer">
+          <span class="form-footer-hint">The LAN sees the gateway as the sender of relayed datagrams.</span>
+          <div class="form-footer-actions"><button class="btn btn-primary btn-md" id="mrelay-save" type="button" disabled>Save</button></div>
+        </div>
+      </div>
+      <div class="card mt-4" id="bleb-card" hidden>
+        <div class="card-header"><div class="card-header-left"><span class="card-title">Meshtastic node over Bluetooth</span></div><span class="badge badge-neutral" id="bleb-badge">Off</span></div>
+        <div class="card-body">
+          <p class="form-hint">Connects over Bluetooth to one nRF52 Meshtastic node running a FW+137 <code>_bleudp</code> firmware variant and puts its mesh traffic on <code>239.0.0.69:4403</code> / <code>224.0.0.69:4403</code> through the multicast relay above, as if the node had Wi-Fi. Turn the relay on with the group of port 4403; peer gateways are optional here. The node must be within Bluetooth range. With FW+137 build 1379 or later a phone can connect to the node over Bluetooth next to the gateway. Off by default; while off, Bluetooth stays off.</p>
+          <div class="check-group"><label><input type="checkbox" id="bleb-enabled"> Bridge a Meshtastic node over Bluetooth</label></div>
+          <div class="grid grid-cols-2">
+            <div class="form-group"><label class="form-label" for="bleb-address">Node address</label><input class="input mono" id="bleb-address" placeholder="empty = first node found" autocomplete="off">
+              <span class="form-hint">Bluetooth address like <code>AA:BB:CC:DD:EE:FF</code>, or empty to use the first node that offers the bridge.</span></div>
+            <div class="form-group"><label class="form-label" for="bleb-pin">Bluetooth PIN</label><input class="input mono" id="bleb-pin" inputmode="numeric" maxlength="6" placeholder="" autocomplete="off">
+              <span class="form-hint">The node's fixed PIN (Meshtastic: Bluetooth → Pairing mode "Fixed PIN"). Leave empty to keep the saved PIN.</span></div>
+          </div>
+          <div class="check-group"><label><input type="checkbox" id="bleb-nopin"> The node uses no PIN</label></div>
+          <div class="check-group"><label><input type="checkbox" id="bleb-proxy"> Meshtastic app through the gateway (TCP port 4403)</label></div>
+          <p class="form-hint">The app connects to the gateway's address as to a Wi-Fi node and reaches this node over Bluetooth. Needs FW+137 build 13710 or later. Works while no phone is connected to the node over Bluetooth; a phone that connects takes over. The port has no password: anyone who can reach the gateway on port 4403 can control the node. From the Tailnet only the peers ticked in the multicast relay card and, if allowed there, other Tailnet devices get through; the local network always does. Off by default.</p>
+          <div class="stat-row"><span class="stat-label">Node</span><span class="stat-value mono" id="bleb-node">—</span></div>
+          <div class="stat-row"><span class="stat-label">From the node</span><span class="stat-value mono" id="bleb-in">—</span></div>
+          <div class="stat-row"><span class="stat-label">To the node</span><span class="stat-value mono" id="bleb-out">—</span></div>
+          <div class="stat-row"><span class="stat-label">Dropped</span><span class="stat-value mono" id="bleb-drop">—</span></div>
+          <div class="stat-row"><span class="stat-label">App through the gateway</span><span class="stat-value mono" id="bleb-proxy-state">—</span></div>
+          <p class="form-hint" id="bleb-status" role="status">Loading…</p>
+          <div id="bleb-ota" hidden>
+            <div class="form-row" style="align-items:flex-end">
+              <div class="form-group"><label class="form-label" for="bleb-ota-board">Node firmware update (FW+137 bridge build)</label><select class="input" id="bleb-ota-board"></select></div>
+              <div class="form-group"><button class="btn btn-secondary btn-md" id="bleb-ota-start" type="button">Update node firmware</button></div>
+            </div>
+            <p class="form-hint">The gateway downloads the latest FW+137 release for this board, checks its SHA-256 and sends it to the node over Bluetooth (2-5 minutes). The node keeps its settings. Needs the node's fixed PIN. The bridge and the app port are off meanwhile.</p>
+            <p class="form-hint" id="bleb-ota-state" role="status" hidden></p>
+          </div>
+        </div>
+        <div class="form-footer">
+          <span class="form-footer-hint">A changed address or PIN removes the saved pairing.</span>
+          <div class="form-footer-actions"><button class="btn btn-secondary btn-md" id="bleb-disconnect" type="button" hidden title="With an empty address the gateway then skips this node until the next save or restart">Disconnect</button><button class="btn btn-primary btn-md" id="bleb-save" type="button" disabled>Save</button></div>
+        </div>
       </div>
     </div>
 
@@ -6428,8 +6457,9 @@
 
     function loadPageState(page) {
       if (page === 'status') { fetchStatus(); loadServiceGatewaySummary(); histUi.loadTrends(); statusExtras.load(); }
-      if (page === 'network') { loadNetwork(); loadServiceLeases(); loadEthernet(); loadCellular(); loadServiceWatch(); ddnsUi.load(); mrelayUi.load(); blebUi.load(); }
+      if (page === 'network') { loadNetwork(); loadServiceLeases(); loadEthernet(); loadCellular(); loadServiceWatch(); ddnsUi.load(); }
       if (page === 'tailscale') { loadTailscale(); loadTailnetNames(); }
+      if (page === 'meshtastic') { mrelayUi.load(); blebUi.load(); }
       if (page === 'firewall') loadFirewall();
       if (page === 'automation') { loadWol(); loadMqtt(); loadNtfy(); ntUi.load(); }
       if (page === 'operations') { loadWol(); loadOperations(); }
@@ -7417,6 +7447,7 @@
     document.addEventListener('keydown',function(e){if(e.key==='Escape'&&s_wz&&!wzPanel().hidden){e.preventDefault();wzClose();}});
     wzRenderList();
     var GOALS=[
+      {role:'meshtastic',href:'#meshtastic',title:'Link Meshtastic nodes between gateways',text:'Relay the nodes over the Tailnet, let the app reach them, add a node over Bluetooth.'},
       {wizard:'lan-tailnet',title:'Connect a LAN device to a Tailnet service',text:'A device without Tailscale uses one remote service through this gateway.',primary:true},
       {wizard:'subnet-router',title:'Reach this network from anywhere',text:'Tailnet clients reach devices on this LAN through a subnet route.'},
       {wizard:'iot-ap',title:'Set up a WiFi gateway for IoT devices',text:'Give sensors and switches their own access point.'},
@@ -7967,11 +7998,25 @@
     /* Multicast relay between gateways. */
     var mrelayUi = (function () {
       function el(id) { return document.getElementById(id); }
-      var poll = null, PEERS = 5;
+      var poll = null, PEERS = 10;
+      /* The peer fields: one row each, the next empty one shown as the previous fills. */
+      (function () {
+        var rows = el('mrelay-peer-rows');
+        for (var i = 0; i < PEERS; i++) {
+          var row = document.createElement('div'), n = i + 1;
+          row.className = 'mrelay-peer';
+          row.innerHTML = '<input class="input mono" id="mrelay-peer-' + i + '" autocomplete="off" aria-label="Peer gateway ' + n + '"' + (i ? '' : ' placeholder="100.64.0.2"') +
+            '><div class="check-group"><label><input type="checkbox" id="mrelay-tcp-' + i + '" aria-label="Peer gateway ' + n + ': Meshtastic app (TCP 4403)"> Meshtastic app (TCP 4403)</label></div>';
+          rows.appendChild(row);
+        }
+        peerFlags();
+      })();
       function ago(s) { return s < 0 ? 'never' : s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
       /* A TCP flag needs an address in its field. */
       function peerFlags() {
-        for (var i = 0; i < PEERS; i++) { var empty = !el('mrelay-peer-' + i).value.trim(), box = el('mrelay-tcp-' + i); box.disabled = empty; if (empty) box.checked = false; }
+        var last = -1;
+        for (var i = 0; i < PEERS; i++) { var empty = !el('mrelay-peer-' + i).value.trim(), box = el('mrelay-tcp-' + i); box.disabled = empty; if (empty) box.checked = false; else last = i; }
+        for (i = 0; i < PEERS; i++) el('mrelay-peer-' + i).parentNode.hidden = i > last + 1;
       }
       function load() {
         clearTimeout(poll);
@@ -7995,7 +8040,7 @@
             ', unknown group ' + d.dropped_unknown_group + ', other source ' + d.dropped_source + ', send errors ' + d.send_errors;
           el('mrelay-tcp-blocked').textContent = !d.tcp_blocked ? 'none' : d.tcp_blocked + ' · last from ' + d.tcp_blocked_from + ', ' + ago(d.tcp_blocked_ago_s);
           el('mrelay-status').textContent = d.enabled ? d.status + '.' : 'Off.';
-          if (d.enabled && onPage('network')) poll = setTimeout(load, 5000);
+          if (d.enabled && onPage('meshtastic')) poll = setTimeout(load, 5000);
         }).catch(function (e) { el('mrelay-status').textContent = 'Unavailable: ' + e.message; });
       }
       ['mrelay-enabled', 'mrelay-iface', 'mrelay-bridge', 'mrelay-tailnet-tcp'].forEach(function (id) { el(id).addEventListener('change', function () { el('mrelay-save').disabled = false; }); });
@@ -8066,7 +8111,7 @@
           if (d.enabled && !d.relay_ready) text += ' The multicast relay is off or has no group on port 4403: frames from the node are dropped.';
           if (d.enabled && !d.connected && d.last_error) text += ' Last problem: ' + d.last_error + '.';
           el('bleb-status').textContent = text;
-          if (d.enabled && onPage('network')) poll = setTimeout(load, u && u.state === 'running' ? 2000 : 5000);
+          if (d.enabled && onPage('meshtastic')) poll = setTimeout(load, u && u.state === 'running' ? 2000 : 5000);
         }).catch(function (e) { el('bleb-status').textContent = 'Unavailable: ' + e.message; });
       }
       el('bleb-enabled').addEventListener('change', function () { el('bleb-save').disabled = false; });
@@ -13308,6 +13353,7 @@
         if (!open && (ap.length < 8 || ap.length > 63)) return 'Gateway Wi-Fi password must be 8 to 63 characters.';
         if (!open && ap === $('fb-pw').value) return 'Use a different password for the gateway Wi-Fi.';
         if ($('fb-share-lan').checked && uplink() === 'wifi' && !st.wifiOk) return 'Test the Wi-Fi connection before sharing the home network.';
+        if (meshOn() && !meshPeers()) return 'Other gateways: Tailnet IPv4 addresses such as 100.64.0.2, comma-separated, each once, up to 10.';
         return '';
       }
       function validate() {
@@ -13471,7 +13517,28 @@
        * off only what it turned on, unless another choice still wants it or
        * the user changed it by hand. Names, badges and the steps for after
        * the restart come from the choices themselves. */
-      var PRESET = { wol: 'fb-x-history', 'subnet-router': 'fb-share-lan', 'iot-ap': 'fb-share-ap fb-ap-always fb-x-names', monitoring: 'fb-x-history fb-x-trends fb-x-snapshots' };
+      var PRESET = { wol: 'fb-x-history', 'subnet-router': 'fb-share-lan', 'iot-ap': 'fb-share-ap fb-ap-always fb-x-names', monitoring: 'fb-x-history fb-x-trends fb-x-snapshots',
+        'meshtastic-uplink-app': 'fb-share-lan', 'meshtastic-ap': 'fb-ap-always', 'meshtastic-ap-app': 'fb-ap-always fb-share-ap' };
+      /* Meshtastic: its preset follows the settings below the choice. */
+      function meshOn() { return choice('meshtastic').querySelector('input').checked; }
+      function meshIf() { return document.querySelector('input[name="fb-mesh-if"]:checked').value; }
+      function meshPreset() {
+        var on = meshOn(), k = on ? 'meshtastic-' + meshIf() + ($('fb-mesh-app').checked ? '-app' : '') : '';
+        $('fb-mesh').hidden = !on;
+        if (k !== st.mesh) { if (st.mesh) preset(st.mesh, false); st.mesh = k; if (k) preset(k, true); }
+        validate();
+      }
+      /* Tailnet IPv4 addresses, comma-separated, up to 10, each once; null if not. */
+      function meshPeers() {
+        var v = $('fb-mesh-peers').value.trim(), list = v ? v.split(',').map(function (x) { return x.trim(); }) : [];
+        var ok = list.length <= 10 && list.every(function (x, i) { return /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/.test(x) && list.indexOf(x) === i; });
+        return ok ? list : null;
+      }
+      function meshText() {
+        var n = (meshPeers() || []).length;
+        return T(meshIf() === 'ap' ? 'Nodes on the gateway Wi-Fi' : 'Nodes on the home network') + ' · ' + (n ? n + ' ' + T(n > 1 ? 'other gateways' : 'other gateway') : T('no other gateway yet')) +
+          ' · ' + T($('fb-mesh-app').checked ? 'app over the Tailnet' : 'app on the local network only');
+      }
       function joining() { return !!$('fb-key').value.trim(); }
       function choice(r) { return document.querySelector('#fb-roles input[value="' + r + '"]').parentNode; }
       function name(label) { return label.querySelector('b').textContent; }
@@ -13515,7 +13582,8 @@
           if (needs(c)) { el('span', 'Waits for Tailscale', li, 'badge badge-warning'); wait.push(name(c)); }
           else if (badge) li.appendChild(badge.cloneNode(true));
           dl = el('dl', '', li, 'fb-summary');
-          list('Turned on now', opts.filter(function (i) { return (PRESET[r] || '').indexOf(i.id) >= 0 && (seen[i.id] = 1); }));
+          list('Turned on now', opts.filter(function (i) { return (PRESET[r === 'meshtastic' ? st.mesh : r] || '').indexOf(i.id) >= 0 && (seen[i.id] = 1); }));
+          if (r === 'meshtastic') list('Settings', [meshText()]);
           if (later) list('After the restart', [later.textContent]);
         });
         dl = el('dl', '', box, 'fb-summary');
@@ -13546,6 +13614,7 @@
         row(dl, 'Gateway Wi-Fi', $('fb-apname').value + ' · ' + ($('fb-ap-always').checked ? T('always on') : T('when the local LAN is unavailable')) + ($('fb-ap-open').checked ? ' · ' + T('open, no password') : ''));
         var names = roles().map(function (r) { return T(name(choice(r))); }), wait = picked();
         row(dl, 'Gateway role', names.join(', ') || T('Decide later'));
+        if (meshOn()) row(dl, 'Meshtastic', meshText());
         if (wait.length) row(dl, 'Waits for Tailscale', wait.join(', '));
         var extras = [['fb-x-history', 'Event history'], ['fb-x-trends', 'Trends'], ['fb-x-snapshots', 'Settings copy before updates'], ['fb-x-names', 'Tailnet names']]
           .filter(function (x) { return $(x[0]).checked; }).map(function (x) { return T(x[1]); });
@@ -13568,6 +13637,7 @@
           tailnet: { auth_key: $('fb-key').value.trim(), login_server: hs ? $('fb-server').value.trim() : '', hostname: $('fb-host').value.trim() },
           share_lan: $('fb-share-lan').checked && up === 'wifi', share_ap: $('fb-share-ap').checked, exit_node: $('fb-exit').checked,
           roles: roles(), advanced_ui: roles().indexOf('advanced') >= 0,
+          meshtastic: meshOn() ? { interface: meshIf(), peers: (meshPeers() || []).join(', '), app_tcp: $('fb-mesh-app').checked } : undefined,
           extras: { history: $('fb-x-history').checked, trends: $('fb-x-trends').checked, snapshots: $('fb-x-snapshots').checked, tailnet_names: $('fb-x-names').checked } };
         apply(cmd).then(function (d) {
           if (!d.ok) { $('fb-next').disabled = false; err(d.detail || 'The settings could not be saved.'); return; }
@@ -13632,7 +13702,7 @@
       /* Shown grouped by goal, sent in the order the firmware has always received. */
       function roles(shown) {
         var on = Array.prototype.map.call(document.querySelectorAll('#fb-roles input:checked'), function (i) { return i.value; });
-        return shown ? on : ['lan-tailnet', 'subnet-router', 'iot-ap', 'wol', 'home-assistant', 'monitoring', 'advanced'].filter(function (r) { return on.indexOf(r) >= 0; });
+        return shown ? on : ['lan-tailnet', 'subnet-router', 'iot-ap', 'wol', 'home-assistant', 'monitoring', 'advanced', 'meshtastic'].filter(function (r) { return on.indexOf(r) >= 0; });
       }
       /* "Not now": nothing of a key typed before is kept or sent. */
       function skipTailnet() {
@@ -13674,6 +13744,8 @@
         $('fb-show').addEventListener('change', function () { var ty = this.checked ? 'text' : 'password'; $('fb-pw').type = ty; $('fb-pw2').type = ty; });
         /* A choice never opens a section or moves the page: the summary below shows what it changed. */
         document.querySelectorAll('#fb-roles input').forEach(function (r) { r.addEventListener('change', function () { preset(this.value, this.checked); validate(); }); });
+        document.querySelectorAll('#fb-roles input[value="meshtastic"], input[name="fb-mesh-if"], #fb-mesh-app').forEach(function (x) { x.addEventListener('change', meshPreset); });
+        $('fb-mesh-peers').addEventListener('input', function () { validate(); picked(); });
         document.querySelector('#firstBoot .fb-step[data-step="4"]').addEventListener('change', function (e) {
           if (e.target.id) { delete st.auto[e.target.id]; st.touched[e.target.id] = 1; }
           picked();
@@ -13912,6 +13984,7 @@
       ['backup', 'copia', 'copie', 'salvataggio', 'snapshot', 'ripristino', 'restore', 'export', 'esporta', 'sicherung', 'sauvegarde', 'respaldo', '备份'],
       ['notification', 'notifications', 'notifiche', 'notifica', 'avvisi', 'alert', 'alerts', 'ntfy', 'telegram', 'email', 'mail', 'benachrichtigung', 'benachrichtigungen', 'notificacion', 'notificaciones', 'avisos', '通知'],
       ['firewall', 'regole', 'rules', 'acl', 'blocco', 'block'],
+      ['meshtastic', 'mesh', 'relay', 'multicast', 'node', 'nodes', 'nodo', 'nodi', 'lora', 'bluetooth', 'ble', 'peer', 'peers', '4403'],
       ['ap', 'hotspot', 'access', 'point', 'client', 'clients', 'gateway'],
       ['exit', 'uscita'],
       ['log', 'logs', 'registro', 'eventi', 'events', 'history', 'cronologia', 'storico'],

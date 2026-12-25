@@ -40,7 +40,7 @@ int main(void){
     mesh_relay_config_t c;mesh_relay_default_config(&c);
     assert(!c.enabled&&c.iface==MESH_RELAY_IF_UPLINK&&c.tunnel_port==4430&&c.bridge==1&&c.tailnet_tcp==1);
     for(int i=0;i<MESH_RELAY_MAX_PEERS;i++)assert(!c.peers[i]&&!c.peer_tcp[i]);
-    assert(sizeof(mesh_relay_config_t)==64&&MESH_RELAY_MAX_PEERS==5);
+    assert(sizeof(mesh_relay_config_t)==92&&MESH_RELAY_MAX_PEERS==10&&MESH_RELAY_SEEN_SLOTS==64);
     assert(c.groups[0].group==IP(224,0,0,69)&&c.groups[0].port==4403&&c.groups[1].group==IP(239,0,0,69)&&c.groups[1].port==4403&&!c.groups[2].port);
     assert(valid(&c)&&!mesh_relay_config_valid(NULL,NULL,0));
     /* Enabled needs a peer and a group. */
@@ -58,6 +58,9 @@ int main(void){
     c=on();c.peer_tcp[0]=1;assert(valid(&c));c.peer_tcp[0]=2;assert(!valid(&c));
     c=on();c.peer_tcp[1]=1;assert(!valid(&c));                                  /* TCP flag on an empty field */
     c=on();c.peers[4]=IP(100,64,0,9);c.peer_tcp[4]=1;assert(valid(&c));          /* gaps between fields are fine */
+    c=on();c.peers[9]=IP(100,64,0,19);c.peer_tcp[9]=1;assert(valid(&c));        /* the tenth field */
+    c=on();c.peers[9]=IP(100,64,0,2);assert(!valid(&c));                          /* listed twice, far apart */
+    c=on();c.reserved[3]=1;assert(!valid(&c));
     c=on();c.tunnel_port=0;assert(!valid(&c));
     c=on();c.tunnel_port=4403;assert(!valid(&c));
     c=on();c.groups[2].group=IP(239,0,0,70);c.groups[2].port=4403;assert(valid(&c));   /* a third group on the same port */
@@ -79,9 +82,13 @@ int main(void){
     assert(peers("",p)&&!p[0]&&!p[1]&&!p[2]&&!p[3]&&!p[4]);
     assert(peers("  100.64.0.2 ",p)&&p[0]==IP(100,64,0,2)&&!p[1]);
     assert(peers("100.64.0.2,192.168.1.109 , 10.0.0.1,100.100.1.1",p)&&p[1]==IP(192,168,1,109)&&p[3]==IP(100,100,1,1)&&!p[4]);
-    assert(peers("1.1.1.1,2.2.2.2,3.3.3.3,4.4.4.4,5.5.5.5",p)&&p[4]==IP(5,5,5,5));
+    assert(peers("1.1.1.1,2.2.2.2,3.3.3.3,4.4.4.4,5.5.5.5",p)&&p[4]==IP(5,5,5,5)&&!p[5]);
+    assert(peers("1.1.1.1,2.2.2.2,3.3.3.3,4.4.4.4,5.5.5.5,6.6.6.6,7.7.7.7,8.8.8.8,9.9.9.9,10.10.10.10",p)&&p[9]==IP(10,10,10,10));
+    {char why[96]="";uint32_t keep[MESH_RELAY_MAX_PEERS];
+     assert(!mesh_relay_parse_peers("1.1.1.1,2.2.2.2,3.3.3.3,4.4.4.4,5.5.5.5,6.6.6.6,7.7.7.7,8.8.8.8,9.9.9.9,10.10.10.10,11.11.11.11",keep,why,sizeof why));
+     assert(!strcmp(why,"at most 10 peers"));}
     const char *bad_peer_text[]={"100.64.0","100.64.0.256","100.64.0.02","100.64.0.2,","100.64.0.2 100.64.0.3","100.64.0.2,,1.2.3.4",
-        "239.0.0.69","a.b.c.d","1.2.3.4,1.2.3.4","1.1.1.1,2.2.2.2,3.3.3.3,4.4.4.4,5.5.5.5,6.6.6.6","1.2.3.4x","1234.1.1.1"};
+        "239.0.0.69","a.b.c.d","1.2.3.4,1.2.3.4","1.1.1.1,2.2.2.2,3.3.3.3,4.4.4.4,5.5.5.5,6.6.6.6,7.7.7.7,8.8.8.8,9.9.9.9,1.2.3.4,1.1.1.1","1.2.3.4x","1234.1.1.1"};
     for(unsigned i=0;i<sizeof bad_peer_text/sizeof *bad_peer_text;i++){uint32_t keep[MESH_RELAY_MAX_PEERS]={9,9,9,9,9};assert(!peers(bad_peer_text[i],keep));assert(keep[0]==9);}
     /* One peer field. */
     uint32_t one=7;
@@ -105,8 +112,9 @@ int main(void){
     uint32_t p2[MESH_RELAY_MAX_PEERS];assert(peers(text,p2)&&!memcmp(p,p2,sizeof p));
     assert(groups("239.0.0.69:4403, 239.255.255.255:65535",g));mesh_relay_format_groups(g,text,sizeof text);
     assert(!strcmp(text,"239.0.0.69:4403, 239.255.255.255:65535"));
-    uint32_t full[MESH_RELAY_MAX_PEERS]={IP(100,100,100,100),IP(100,100,100,101),IP(100,100,100,102),IP(100,100,100,103),IP(100,100,100,104)};
-    mesh_relay_format_peers(full,text,sizeof text);assert(strlen(text)<sizeof text&&peers(text,p2));
+    uint32_t full[MESH_RELAY_MAX_PEERS];for(int i=0;i<MESH_RELAY_MAX_PEERS;i++)full[i]=IP(100,100,100,100+i);
+    char wide[MESH_RELAY_MAX_PEERS*17];mesh_relay_format_peers(full,wide,sizeof wide);assert(strlen(wide)<sizeof wide&&peers(wide,p2)&&!memcmp(full,p2,sizeof full));
+    mesh_relay_format_peers(full,text,sizeof text);assert(strlen(text)<sizeof text);
     char tiny[8];mesh_relay_format_peers(full,tiny,sizeof tiny);assert(strlen(tiny)<sizeof tiny);
 
     /* Tunnel frame. */
@@ -175,6 +183,10 @@ int main(void){
     a.route_count[0]=MESH_RELAY_PEER_ROUTES+5;                           /* a damaged count stays inside the table */
     (void)mesh_relay_tcp_acl_allows(&a,IP(192,168,1,21),false);
     c.peer_tcp[2]=1;c.tailnet_tcp=1;mesh_relay_tcp_acl_from_config(&c,&a);assert(mesh_relay_tcp_acl_open(&a));
+    /* The tenth peer counts like the first. */
+    mesh_relay_default_config(&c);c.tailnet_tcp=0;c.peers[9]=IP(100,64,0,19);c.peer_tcp[9]=1;mesh_relay_tcp_acl_from_config(&c,&a);
+    a.route_count[9]=1;a.routes[9][0]=(mesh_relay_route_t){0x0a090000u,16};
+    assert(mesh_relay_tcp_acl_allows(&a,IP(100,64,0,19),true)&&mesh_relay_tcp_acl_allows(&a,IP(10,9,1,1),false)&&!mesh_relay_tcp_acl_allows(&a,IP(10,8,1,1),false));
     puts("mesh relay core: ok");
     return 0;
 }

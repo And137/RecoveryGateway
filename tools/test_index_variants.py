@@ -100,8 +100,10 @@ with tempfile.TemporaryDirectory(prefix='index-variants-') as d:
     # 2026-11-18, clarity before the budget); the 3584 KiB app slots keep more
     # than 1 MiB free. Fork (And137, Mesh Gateway 137): from 190000 for the
     # multicast relay, the Bluetooth node bridge, the node firmware update and
-    # the per-peer app access (mr1-mr13, about 4.9 KB); the 3584 KiB app slots
-    # keep more than 690 KiB free with the BLE image.
-    assert page_gz < 190000, page_gz
+    # the per-peer app access (mr1-mr13, about 4.9 KB); then from 192000 for the
+    # Meshtastic page, the Meshtastic choice in setup and ten relay peers (mr14,
+    # about 1.4 KB, owner 2026-12-25); the 3584 KiB app slots keep more than
+    # 690 KiB free with the BLE image.
+    assert page_gz < 192000, page_gz
 print(f'PASS: actual page generator: page with {len(langs)} languages as separate scripts ({page_gz} gzip bytes), '
       f'English-only page without them and otherwise identical, C arrays decode to the page and scripts (host)')

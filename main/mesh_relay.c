@@ -8,6 +8,9 @@
 #include <string.h>
 
 /* --- mesh relay core (begin) --- */
+#define MR_STR_(x) #x
+#define MR_STR(x) MR_STR_(x)
+
 static void why_set(char *why, size_t cap, const char *text)
 {
     if (why && cap) snprintf(why, cap, "%s", text);
@@ -105,7 +108,7 @@ bool mesh_relay_parse_peers(const char *text, uint32_t out[MESH_RELAY_MAX_PEERS]
     const char *p = text ? skip_space(text) : "";
     while (*p) {
         uint32_t ip;
-        if (n == MESH_RELAY_MAX_PEERS) {why_set(why, cap, "at most 5 peers"); return false;}
+        if (n == MESH_RELAY_MAX_PEERS) {why_set(why, cap, "at most " MR_STR(MESH_RELAY_MAX_PEERS) " peers"); return false;}
         const char *end = parse_ipv4(p, &ip);
         if (!end || !unicast_ok(ip)) {why_set(why, cap, "peer must be a unicast IPv4 address such as 100.64.0.2"); return false;}
         for (int j = 0; j < n; j++) if (peers[j] == ip) {why_set(why, cap, "peer listed twice"); return false;}
@@ -318,14 +321,17 @@ bool mesh_relay_tcp_acl_allows(const mesh_relay_tcp_acl_t *a, uint32_t src, bool
 #include "microlink.h"
 #include "tailscale_config.h"
 #include "nvs.h"
+#include "nvs_params.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 
 static const char *TAG = "mesh_relay";
 #define CFG_MAGIC 0x4d524c31u   /* MRL1 */
-#define CFG_VERSION 3
+#define CFG_VERSION 4
 #define OLD_PEERS 4             /* records 1 and 2 */
+#define V3_PEERS 5              /* record 3 */
 typedef struct {uint32_t magic, version; mesh_relay_config_t config; uint32_t checksum;} cfg_record_t;
+_Static_assert(sizeof(mesh_relay_config_t) == 92, "record 4 layout");
 typedef struct {
     uint8_t enabled, iface;
     uint16_t tunnel_port;
@@ -341,8 +347,19 @@ typedef struct {
     uint8_t bridge, reserved[3];
 } cfg_v2_t;
 typedef struct {uint32_t magic, version; cfg_v2_t config; uint32_t checksum;} cfg_record_v2_t;
-_Static_assert(sizeof(cfg_record_v1_t) != sizeof(cfg_record_v2_t) && sizeof(cfg_record_v2_t) != sizeof(cfg_record_t) &&
-               sizeof(cfg_record_v1_t) != sizeof(cfg_record_t), "record versions are told apart by size");
+typedef struct {
+    uint8_t enabled, iface;
+    uint16_t tunnel_port;
+    uint32_t peers[V3_PEERS];
+    mesh_relay_group_t groups[MESH_RELAY_MAX_GROUPS];
+    uint8_t bridge, tailnet_tcp, peer_tcp[V3_PEERS], reserved[1];
+} cfg_v3_t;
+typedef struct {uint32_t magic, version; cfg_v3_t config; uint32_t checksum;} cfg_record_v3_t;
+_Static_assert(sizeof(cfg_v3_t) == 64, "record 3 layout");
+_Static_assert(sizeof(cfg_record_v1_t) != sizeof(cfg_record_v2_t) && sizeof(cfg_record_v1_t) != sizeof(cfg_record_v3_t) &&
+               sizeof(cfg_record_v1_t) != sizeof(cfg_record_t) && sizeof(cfg_record_v2_t) != sizeof(cfg_record_v3_t) &&
+               sizeof(cfg_record_v2_t) != sizeof(cfg_record_t) && sizeof(cfg_record_v3_t) != sizeof(cfg_record_t),
+               "record versions are told apart by size");
 
 static mesh_relay_config_t s_cfg;
 static SemaphoreHandle_t s_lock;
@@ -388,6 +405,7 @@ static uint32_t now_s(void) {return (uint32_t)(esp_timer_get_time() / 1000000);}
 static uint32_t checksum(const cfg_record_t *r) {return esp_rom_crc32_le(0, (const uint8_t *)r, offsetof(cfg_record_t, checksum));}
 static uint32_t checksum_v1(const cfg_record_v1_t *r) {return esp_rom_crc32_le(0, (const uint8_t *)r, offsetof(cfg_record_v1_t, checksum));}
 static uint32_t checksum_v2(const cfg_record_v2_t *r) {return esp_rom_crc32_le(0, (const uint8_t *)r, offsetof(cfg_record_v2_t, checksum));}
+static uint32_t checksum_v3(const cfg_record_v3_t *r) {return esp_rom_crc32_le(0, (const uint8_t *)r, offsetof(cfg_record_v3_t, checksum));}
 
 static void set_status(const char *fmt, const char *arg)
 {
@@ -396,14 +414,15 @@ static void set_status(const char *fmt, const char *arg)
     xSemaphoreGive(s_lock);
 }
 
-/* Records 1 and 2 had four peers and no TCP flags: every peer, like the
- * rest of the Tailnet, could use TCP 4403, and keeps it. */
-static void migrate(mesh_relay_config_t *m, uint8_t enabled, uint8_t iface, uint16_t tunnel_port,
-                    const uint32_t peers[OLD_PEERS], const mesh_relay_group_t groups[MESH_RELAY_MAX_GROUPS], uint8_t bridge)
+/* An older record into the current settings. Records 1 and 2 had four peers
+ * and no TCP flags (tcp NULL): every peer, like the rest of the Tailnet,
+ * could use TCP 4403, and keeps it. Record 3 had five peers with their flags. */
+static void migrate(mesh_relay_config_t *m, uint8_t enabled, uint8_t iface, uint16_t tunnel_port, const uint32_t *peers,
+                    const uint8_t *tcp, int count, const mesh_relay_group_t groups[MESH_RELAY_MAX_GROUPS], uint8_t bridge)
 {
     mesh_relay_default_config(m);
     m->enabled = enabled; m->iface = iface; m->tunnel_port = tunnel_port; m->bridge = bridge;
-    for (int i = 0; i < OLD_PEERS; i++) {m->peers[i] = peers[i]; m->peer_tcp[i] = peers[i] != 0;}
+    for (int i = 0; i < count; i++) {m->peers[i] = peers[i]; m->peer_tcp[i] = tcp ? tcp[i] : peers[i] != 0;}
     memcpy(m->groups, groups, sizeof m->groups);
 }
 
@@ -412,21 +431,26 @@ static void load(mesh_relay_config_t *c)
     mesh_relay_default_config(c);
     nvs_handle_t h;
     if (nvs_open("tsr", NVS_READONLY, &h) != ESP_OK) return;
-    union {cfg_record_t v3; cfg_record_v2_t v2; cfg_record_v1_t v1;} r;
+    union {cfg_record_t v4; cfg_record_v3_t v3; cfg_record_v2_t v2; cfg_record_v1_t v1;} r;
     size_t n = sizeof r;
     /* Fail closed: a damaged record means the defaults (off). */
     esp_err_t err = nvs_get_blob(h, "mrelay_cfg", &r, &n);
     mesh_relay_config_t m;
-    if (err == ESP_OK && n == sizeof r.v3 && r.v3.magic == CFG_MAGIC && r.v3.version == CFG_VERSION &&
-        r.v3.checksum == checksum(&r.v3) && mesh_relay_config_valid(&r.v3.config, NULL, 0)) *c = r.v3.config;
-    else if (err == ESP_OK && n == sizeof r.v2 && r.v2.magic == CFG_MAGIC && r.v2.version == 2 && r.v2.checksum == checksum_v2(&r.v2)) {
+    if (err == ESP_OK && n == sizeof r.v4 && r.v4.magic == CFG_MAGIC && r.v4.version == CFG_VERSION &&
+        r.v4.checksum == checksum(&r.v4) && mesh_relay_config_valid(&r.v4.config, NULL, 0)) *c = r.v4.config;
+    else if (err == ESP_OK && n == sizeof r.v3 && r.v3.magic == CFG_MAGIC && r.v3.version == 3 && r.v3.checksum == checksum_v3(&r.v3)) {
+        const cfg_v3_t *o = &r.v3.config;
+        migrate(&m, o->enabled, o->iface, o->tunnel_port, o->peers, o->peer_tcp, V3_PEERS, o->groups, o->bridge);
+        m.tailnet_tcp = o->tailnet_tcp;
+        if (!o->reserved[0] && mesh_relay_config_valid(&m, NULL, 0)) *c = m;
+    } else if (err == ESP_OK && n == sizeof r.v2 && r.v2.magic == CFG_MAGIC && r.v2.version == 2 && r.v2.checksum == checksum_v2(&r.v2)) {
         const cfg_v2_t *o = &r.v2.config;
-        migrate(&m, o->enabled, o->iface, o->tunnel_port, o->peers, o->groups, o->bridge);
+        migrate(&m, o->enabled, o->iface, o->tunnel_port, o->peers, NULL, OLD_PEERS, o->groups, o->bridge);
         if (!o->reserved[0] && !o->reserved[1] && !o->reserved[2] && mesh_relay_config_valid(&m, NULL, 0)) *c = m;
     } else if (err == ESP_OK && n == sizeof r.v1 && r.v1.magic == CFG_MAGIC && r.v1.version == 1 && r.v1.checksum == checksum_v1(&r.v1)) {
         /* First build: no bridge byte; it always bridged. */
         const cfg_v1_t *o = &r.v1.config;
-        migrate(&m, o->enabled, o->iface, o->tunnel_port, o->peers, o->groups, 1);
+        migrate(&m, o->enabled, o->iface, o->tunnel_port, o->peers, NULL, OLD_PEERS, o->groups, 1);
         if (mesh_relay_config_valid(&m, NULL, 0)) *c = m;
     }
     nvs_close(h);
@@ -436,13 +460,13 @@ static esp_err_t save(const mesh_relay_config_t *c)
 {
     cfg_record_t r = {.magic = CFG_MAGIC, .version = CFG_VERSION, .config = *c};
     r.checksum = checksum(&r);
-    nvs_handle_t h;
-    esp_err_t err = nvs_open("tsr", NVS_READWRITE, &h);
-    if (err != ESP_OK) return err;
-    err = nvs_set_blob(h, "mrelay_cfg", &r, sizeof r);
-    if (err == ESP_OK) err = nvs_commit(h);
-    nvs_close(h);
-    return err;
+    return nvs_param_set_blob("mrelay_cfg", &r, sizeof r);   /* namespace "tsr"; journaled inside a settings transaction */
+}
+
+esp_err_t mesh_relay_store_for_reboot(const mesh_relay_config_t *c, char *why, size_t cap)
+{
+    if (!mesh_relay_config_valid(c, why, cap)) return ESP_ERR_INVALID_ARG;
+    return save(c);
 }
 
 static esp_netif_t *local_netif(uint8_t iface)
@@ -727,7 +751,7 @@ static atomic_uint s_tcp_blocked, s_tcp_blocked_ip, s_tcp_blocked_s;
  * only, never the TCP/IP core. */
 static void acl_update(bool with_routes)
 {
-    static mesh_relay_tcp_acl_t next;        /* under s_acl_build_lock */
+    EXT_RAM_BSS_ATTR static mesh_relay_tcp_acl_t next;   /* under s_acl_build_lock; task context only */
     static microlink_peer_info_t info;
     xSemaphoreTake(s_acl_build_lock, portMAX_DELAY);
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -896,7 +920,7 @@ static esp_err_t get_relay(httpd_req_t *req)
 static esp_err_t post_relay(httpd_req_t *req)
 {
     if (web_ui_require_auth(req) != ESP_OK) return ESP_FAIL;
-    char body[1024];
+    char body[1536];   /* ten peers with their flags fit in about 700 bytes */
     int total = req->content_len, received = 0;
     bool ok = total > 0 && total < (int)sizeof body;
     while (ok && received < total) {int n = httpd_req_recv(req, body + received, total - received); if (n <= 0) ok = false; else received += n;}

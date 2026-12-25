@@ -67,14 +67,14 @@ then also connects older and current nodes on the same network.
 
 ## Settings
 
-Web UI: **Network → Internet → Multicast relay**. API: `GET/POST /api/mesh-relay`
+Web UI: **Meshtastic → Multicast relay** (Network → Internet until mr13). API: `GET/POST /api/mesh-relay`
 (same authentication as the rest of the API).
 
 | Field | Meaning |
 | --- | --- |
 | Relay multicast between gateways | On/off. |
 | Local interface | `Uplink` (the network the gateway joins as a client, or Ethernet) or `Gateway Wi-Fi (AP)`. Choose the side where the devices are. Only one. |
-| Peer gateways | Up to 5 fields, one Tailnet IPv4 address of another gateway in each. List every other gateway on every gateway. The tick *Meshtastic app (TCP 4403)* next to a field lets that gateway use the app through the tunnel too (see below); new peers start without it. |
+| Peer gateways | Up to 10 fields (the next one appears as you fill one), one Tailnet IPv4 address of another gateway in each. List every other gateway on every gateway. The tick *Meshtastic app (TCP 4403)* next to a field lets that gateway use the app through the tunnel too (see below); new peers start without it. |
 | Other Tailnet devices: Meshtastic app (TCP 4403) | On (default): Tailnet addresses that are not a listed peer may use the app through the tunnel. |
 | Groups | `address:port`, up to 4. Default `224.0.0.69:4403, 239.0.0.69:4403`. |
 | Tunnel port | UDP port between the gateways, default 4430. The same on all gateways. |
@@ -94,7 +94,7 @@ curl -X POST http://<gateway>/api/mesh-relay -H 'Content-Type: application/json'
   "groups": "224.0.0.69:4403, 239.0.0.69:4403", "tunnel_port": 4430, "bridge_groups": true}'
 ```
 
-`peers` holds up to 5 entries, one per field (`"ip": ""` for an empty one);
+`peers` holds up to 10 entries (5 before mr14), one per field (`"ip": ""` for an empty one);
 `tcp` may be left out (false). The older form, a comma-separated string such
 as `"100.64.0.2, 100.64.0.3"`, is still accepted: a peer already listed keeps
 its TCP flag, a new one gets the relay only. `bridge_groups` and `tailnet_tcp`
@@ -285,7 +285,7 @@ Needed:
 - The node within Bluetooth range of the gateway (a few metres, more with a
   clear line of sight).
 
-Settings: Network → Internet.
+Settings: the Meshtastic page.
 
 1. **Multicast relay:** on, with the group(s) of port 4403 (default
    `224.0.0.69:4403, 239.0.0.69:4403`). In the BLE image the peer list may
@@ -391,7 +391,9 @@ The node sees the gateway as the Bluetooth device "Mesh gateway".
 
 ## Limits
 
-- IPv4 only; up to 5 peers and 4 groups; datagrams up to 1400 bytes.
+- IPv4 only; up to 10 peers (a full mesh of 11 gateways) and 4 groups; datagrams up to 1400 bytes.
+- The gateway keeps WireGuard sessions with at most 20 Tailnet devices at once (microlink); the other
+  gateways count toward that, next to phones and computers that use it.
 - Wi-Fi multicast is sent at a low rate without acknowledgements; with weak
   signal some datagrams are lost on either side, tunnel or not.
 - The original sender's IP address is not kept.
@@ -420,11 +422,11 @@ Build: `platformio run -e esp32-s3`, as for upstream. Version: `PROJECT_VER` in
 Dodatek łączy przez Tailnet grupy multicast UDP między bramkami. Dzięki temu
 węzły Meshtastic po Wi-Fi po obu stronach tunelu słyszą się nawzajem.
 
-**Konfiguracja:** Network → Internet → Multicast relay.
+**Konfiguracja:** strona Meshtastic → Multicast relay (do mr13: Network → Internet).
 
 - **Interfejs:** strona, po której są węzły. Uplink dla bramki podłączonej
   do domowego Wi-Fi, AP dla bramki z własną siecią.
-- **Bramki:** adresy tailnet (100.x) pozostałych bramek, do 5 pól, po jednym
+- **Bramki:** adresy tailnet (100.x) pozostałych bramek, do 10 pól, po jednym
   adresie. Zaznaczenie *Meshtastic app (TCP 4403)* przy polu pozwala tej
   bramce i urządzeniom z ogłaszanych przez nią podsieci łączyć się aplikacją
   przez tunel z węzłami tej bramki (proxy Bluetooth i węzły Wi-Fi za bramką).

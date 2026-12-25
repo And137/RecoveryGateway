@@ -335,7 +335,7 @@ async function standaloneRecoveryFlow(context) {
   assert.equal(await page.inputValue('#fb-key'), '', 'Not now clears a key typed before');
   await page.fill('#fb-appw', 'emergency-wifi-pass');
   assert.deepEqual(await page.locator('#fb-roles input:checked').evaluateAll(roles => roles.map(role => role.value)), []);
-  assert.equal(await page.locator('#fb-roles input').first().getAttribute('value'), 'wol', 'Wake-on-LAN is the first choice');
+  assert.equal(await page.locator('#fb-roles input').first().getAttribute('value'), 'meshtastic', 'Meshtastic (Mesh Gateway 137) is the first choice');
   await page.check('#fb-roles input[value="wol"]');
   assert.equal(await page.isChecked('#fb-x-history'), true);
   assert.match(await page.textContent('#fb-picked'), /Wake a NAS or PC/);

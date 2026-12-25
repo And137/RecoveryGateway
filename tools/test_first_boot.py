@@ -61,11 +61,11 @@ int main(int argc, char **argv) {
     if (psa_crypto_init() != PSA_SUCCESS) return 2;
     if (argc > 1) rng ^= strtoull(argv[1], NULL, 10);
     fb_init(&ctx, &s_crypto);
-    static char line[8192], a[4096], b[4096], c[4096], d[4096];
+    static char line[12288], a[4096], b[4096], c[8192], d[4096];
     while (fgets(line, sizeof line, stdin)) {
         unsigned long long now = 0; unsigned ip = 0; unsigned long seq = 0; int r;
-        uint8_t sid[16], pub[32], iv[12], tag[16], ct[2048];
-        static char pt[2049];
+        uint8_t sid[16], pub[32], iv[12], tag[16], ct[4096];
+        static char pt[4097];
         if (sscanf(line, "begin %u %64s %llu", &ip, a, &now) == 3) {
             if (unhex(a, pub, 32)) { puts("ERR hex"); fflush(stdout); continue; }
             r = fb_begin(&ctx, ip, pub, now);
@@ -78,7 +78,7 @@ int main(int argc, char **argv) {
             printf("C %s\n", ctx.code);
         } else if (sscanf(line, "state %32s %llu", a, &now) == 2) {
             unhex(a, sid, 16); fb_tick(&ctx, now); printf("S %d\n", fb_session_state(&ctx, sid));
-        } else if (sscanf(line, "open %32s %lu %24s %4095s %32s %llu", a, &seq, b, c, d, &now) == 6) {
+        } else if (sscanf(line, "open %32s %lu %24s %8191s %32s %llu", a, &seq, b, c, d, &now) == 6) {
             size_t n = strlen(c) / 2;
             if (n > sizeof ct || unhex(a, sid, 16) || unhex(b, iv, 12) || unhex(c, ct, n) || unhex(d, tag, 16)) { puts("ERR hex"); fflush(stdout); continue; }
             r = fb_open(&ctx, sid, (uint32_t)seq, iv, ct, n, tag, pt, now);
@@ -262,8 +262,8 @@ def scenarios(exe):
     assert a.open(2, msg, 17 * S, key=bytes(32)) == 'ERR 8'          # wrong key
     assert a.open(2, msg, 18 * S) == 'OK ' + msg.hex()               # failures did not advance
     assert a.open(3, b'a\x00b', 18 * S) == 'ERR 10'                  # embedded NUL
-    assert a.open(4, b'x' * 1537, 18 * S) == 'ERR 10'                # oversized
-    assert a.open(4, b'x' * 1536, 18 * S) == 'OK ' + (b'x' * 1536).hex()
+    assert a.open(4, b'x' * 2049, 18 * S) == 'ERR 10'                # oversized
+    assert a.open(4, b'x' * 2048, 18 * S) == 'OK ' + (b'x' * 2048).hex()
     assert d.cmd(f'open {"00" * 16} 9 {"00" * 12} 00 {"00" * 16} {19 * S}') == 'ERR 3'
     # Idle claimed session expires after 30 minutes.
     assert d.cmd(f'state {a.sid} {(18 + 1800) * S}') == 'S 0'

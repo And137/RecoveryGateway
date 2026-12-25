@@ -12,7 +12,7 @@ reach every node over TCP from either site.
 
 
 > **This is one example.** The gateways work in other combinations too, for example two gateways with their
-> own access points, or two gateways that are both clients of existing Wi-Fi networks, and with up to five
+> own access points, or two gateways that are both clients of existing Wi-Fi networks, and with up to eleven
 > gateways. See [Other combinations](#other-combinations) at the end.
 
 Example addresses; replace them with your own.
@@ -113,7 +113,9 @@ A PC with a second connection (wired Ethernet with another default gateway) need
 
 ## 5. Multicast relay (both gateways)
 
-**Network → Internet → Multicast relay**, then **Save**. No restart is needed.
+**Meshtastic → Multicast relay** (Network → Internet until mr13), then **Save**. No restart is needed. A new
+gateway can start from the *Meshtastic gateway* choice in its first-boot setup, which fills in the same
+settings.
 
 | Field | Gateway B | Gateway A |
 | --- | --- | --- |
@@ -126,7 +128,7 @@ A PC with a second connection (wired Ethernet with another default gateway) need
 
 Notes:
 
-- With more gateways, list **all the others** on every gateway, one per field, up to 5. A datagram from a
+- With more gateways, list **all the others** on every gateway, one per field, up to 10. A datagram from a
   peer is not passed on to other peers.
 - The tick *Meshtastic app (TCP 4403)* lets that gateway's side use the app with this gateway's nodes
   through the tunnel. Leave it off for a gateway that should only share the mesh traffic (UDP). Other
@@ -201,7 +203,7 @@ Then, on every gateway:
 | AP + client (this guide) | A: AP, B: Uplink | A: AP subnet, B: home LAN | at B's site: A's AP subnet → B |
 | **AP + AP** | both: AP | each: its AP subnet | none; the uplink networks are only used for Internet access and are not advertised |
 | **client + client** | both: Uplink | each: its LAN | at each site: the other site's LAN → the local gateway |
-| three to five gateways, any mix | per gateway, as above | per gateway, as above | at each client site: every other advertised subnet → the local gateway |
+| three to eleven gateways, any mix | per gateway, as above | per gateway, as above | at each client site: every other advertised subnet → the local gateway |
 
 Constraints in every combination:
 
@@ -211,7 +213,8 @@ Constraints in every combination:
   - Two gateways must not advertise the same subnet.
 - **One relay interface per gateway.** If a gateway has nodes both on its AP and on its uplink network,
   only the chosen side is relayed. Move those nodes to one side, or use one more gateway.
-- **Up to 5 peers per gateway**, so up to six gateways in a full mesh.
+- **Up to 10 peers per gateway**, so up to eleven gateways in a full mesh (5 and six before mr14). Each
+  gateway keeps WireGuard sessions with at most 20 Tailnet devices at once, the other gateways included.
 - The Meshtastic app reaches the far side's nodes over TCP when the routes above are in place. A gateway's
   own web page is reachable from the far side only through its tailnet address.
 
@@ -228,7 +231,7 @@ też łączyć się przez TCP z każdym węzłem z obu stron.
 
 
 > **To tylko przykład.** Bramki działają też w innych układach, np. dwie bramki z własnymi AP albo dwie
-> bramki będące klientami istniejących sieci Wi-Fi, i do pięciu bramek naraz. Opisuje je sekcja
+> bramki będące klientami istniejących sieci Wi-Fi, i do jedenastu bramek naraz. Opisuje je sekcja
 > [Inne układy](#inne-układy) na końcu.
 
 Adresy jak na schemacie wyżej; zastąp je własnymi.
@@ -320,7 +323,8 @@ PC z drugim połączeniem (kabel Ethernet z inną bramą domyślną) potrzebuje 
 
 ### 5. Przekaźnik multicast (obie bramki)
 
-**Network → Internet → Multicast relay**, potem **Save**. Restart nie jest potrzebny.
+**Meshtastic → Multicast relay** (do mr13: Network → Internet), potem **Save**. Restart nie jest potrzebny.
+Nowa bramka może zacząć od wyboru *Meshtastic gateway* w pierwszej konfiguracji, który ustawia to samo.
 
 | Pole | Bramka B | Bramka A |
 | --- | --- | --- |
@@ -334,7 +338,7 @@ PC z drugim połączeniem (kabel Ethernet z inną bramą domyślną) potrzebuje 
 Uwagi:
 
 - Przy większej liczbie bramek każda musi mieć na liście **wszystkie pozostałe**, po jednej w polu,
-  maksymalnie 5. Pakiet od innej bramki nie jest przekazywany dalej do kolejnych.
+  maksymalnie 10. Pakiet od innej bramki nie jest przekazywany dalej do kolejnych.
 - Zaznaczenie *Meshtastic app (TCP 4403)* pozwala stronie tej bramki łączyć się aplikacją przez tunel z
   węzłami tej bramki. Zostaw je puste dla bramki, która ma tylko wymieniać ruch sieci mesh (UDP).
   Pozostałe urządzenia tailnet, np. telefon z aplikacją Tailscale, zależą od przełącznika *Other Tailnet
@@ -407,7 +411,7 @@ Dalej na każdej bramce:
 | AP + klient (ten przewodnik) | A: AP, B: Uplink | A: podsieć AP, B: sieć domowa | w lokalizacji B: podsieć AP bramki A → B |
 | **AP + AP** | obie: AP | każda: swoja podsieć AP | niepotrzebne; sieci uplinku służą tylko do dostępu do internetu i nie są rozgłaszane |
 | **klient + klient** | obie: Uplink | każda: swój LAN | w każdej lokalizacji: LAN drugiej strony → lokalna bramka |
-| od trzech do pięciu bramek, dowolnie | dla każdej bramki jak wyżej | dla każdej bramki jak wyżej | w każdej lokalizacji z bramką-klientem: każda inna rozgłaszana podsieć → lokalna bramka |
+| od trzech do jedenastu bramek, dowolnie | dla każdej bramki jak wyżej | dla każdej bramki jak wyżej | w każdej lokalizacji z bramką-klientem: każda inna rozgłaszana podsieć → lokalna bramka |
 
 Ograniczenia w każdym układzie:
 
@@ -418,6 +422,8 @@ Ograniczenia w każdym układzie:
   - Dwie bramki nie mogą rozgłaszać tej samej podsieci.
 - **Jeden interfejs przekaźnika na bramkę.** Jeśli bramka ma węzły i w swoim AP, i w sieci uplinku,
   przekazywana jest tylko wybrana strona. Przenieś te węzły na jedną stronę albo dodaj kolejną bramkę.
-- **Do 5 innych bramek na liście**, czyli maksymalnie sześć bramek połączonych każda z każdą.
+- **Do 10 innych bramek na liście**, czyli maksymalnie jedenaście bramek połączonych każda z każdą (przed
+  mr14: 5 i sześć). Każda bramka utrzymuje sesje WireGuard z najwyżej 20 urządzeniami Tailnet naraz,
+  wliczając pozostałe bramki.
 - Aplikacja Meshtastic łączy się przez TCP z węzłami po drugiej stronie, gdy są ustawione powyższe trasy.
   Panel bramki jest dostępny z drugiej strony tylko przez jej adres tailnet.
