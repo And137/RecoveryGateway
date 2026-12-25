@@ -74,23 +74,57 @@ Web UI: **Network → Internet → Multicast relay**. API: `GET/POST /api/mesh-r
 | --- | --- |
 | Relay multicast between gateways | On/off. |
 | Local interface | `Uplink` (the network the gateway joins as a client, or Ethernet) or `Gateway Wi-Fi (AP)`. Choose the side where the devices are. Only one. |
-| Peer gateways | Tailnet IPv4 addresses of the other gateways, up to 4, comma-separated. List every other gateway on every gateway. |
+| Peer gateways | Up to 5 fields, one Tailnet IPv4 address of another gateway in each. List every other gateway on every gateway. The tick *Meshtastic app (TCP 4403)* next to a field lets that gateway use the app through the tunnel too (see below); new peers start without it. |
+| Other Tailnet devices: Meshtastic app (TCP 4403) | On (default): Tailnet addresses that are not a listed peer may use the app through the tunnel. |
 | Groups | `address:port`, up to 4. Default `224.0.0.69:4403, 239.0.0.69:4403`. |
 | Tunnel port | UDP port between the gateways, default 4430. The same on all gateways. |
 | Bridge groups on the same port | On (default): local datagrams are also copied to the other groups of their port. Off: they go only to the peers. Datagrams from peers always go to every group of their port. |
 
-Counters on the card: *Sent to peers*, *Received from peers*, and *Dropped*
-(duplicate, unknown peer, unknown group, other source, send errors).
+Counters on the card: *Sent to peers*, *Received from peers*, *Dropped*
+(duplicate, unknown peer, unknown group, other source, send errors) and *App
+blocked (TCP 4403)* (refused connection attempts, the last source and when).
 
 Example API call:
 
 ```sh
 curl -X POST http://<gateway>/api/mesh-relay -H 'Content-Type: application/json' -d '{
-  "enabled": true, "interface": "uplink", "peers": "100.64.0.2",
+  "enabled": true, "interface": "uplink",
+  "peers": [{"ip": "100.64.0.2", "tcp": true}, {"ip": "100.64.0.7", "tcp": false}],
+  "tailnet_tcp": false,
   "groups": "224.0.0.69:4403, 239.0.0.69:4403", "tunnel_port": 4430, "bridge_groups": true}'
 ```
 
-`bridge_groups` is optional in a POST; leaving it out keeps the saved value.
+`peers` holds up to 5 entries, one per field (`"ip": ""` for an empty one);
+`tcp` may be left out (false). The older form, a comma-separated string such
+as `"100.64.0.2, 100.64.0.3"`, is still accepted: a peer already listed keeps
+its TCP flag, a new one gets the relay only. `bridge_groups` and `tailnet_tcp`
+are optional; leaving them out keeps the saved value. A GET returns `peers` as
+the list of 5 entries.
+
+### Who may use the Meshtastic app through the tunnel (from 3.1.0-mr13)
+
+The peer list also decides who may open a TCP connection to port 4403, the
+Meshtastic app's port, through the tunnel. This covers the TCP proxy of the
+Bluetooth bridge (the gateway's own port 4403) and nodes behind the gateway
+(for example Wi-Fi nodes on its access point, reached over an advertised
+subnet).
+
+- A listed peer with the tick: allowed. The peer counts with its Tailnet
+  address and with the subnets it advertises, so the devices on its side get
+  through as well (the most specific subnet decides).
+- A listed peer without the tick: refused. It keeps the multicast relay, so
+  its nodes still hear and reach this side's nodes over the mesh.
+- Any other Tailnet address (for example a phone with the Tailscale app):
+  the *Other Tailnet devices* switch, on by default.
+- The local network (uplink and the gateway's Wi-Fi) is never filtered.
+
+The flags apply with the relay off too. The Tailnet policy (ACLs) is checked
+first; this filter can only narrow it. Settings saved by mr12 or older keep
+working as before: their peers get the tick and the switch is on. A refused
+connection shows in the *App blocked* counter. UDP, including the relay
+itself, is not affected. Going back to mr12 or older: those builds cannot read
+the new settings, so the relay starts off with default settings until it is
+set up again.
 
 ## Example: the setup this was built for
 
@@ -287,7 +321,8 @@ address (on its access point or its uplink network), as for a Wi-Fi node.
   it gets the connection after 15 s of silence.
 - **No password on port 4403**, as on a Meshtastic node with Wi-Fi. Anyone who
   reaches the gateway's port can use the node like its owner. Turn the proxy
-  on only on networks you trust.
+  on only on networks you trust. From mr13 the peer flags of the multicast
+  relay card decide who may connect through the tunnel (see above).
 - During a session the Bluetooth link runs with a short connection interval
   (7.5–15 ms instead of 30–50 ms), so the app loads the configuration and
   about 120 nodes in 10–15 s. The interval goes back when the app leaves.
@@ -356,7 +391,7 @@ The node sees the gateway as the Bluetooth device "Mesh gateway".
 
 ## Limits
 
-- IPv4 only; up to 4 peers and 4 groups; datagrams up to 1400 bytes.
+- IPv4 only; up to 5 peers and 4 groups; datagrams up to 1400 bytes.
 - Wi-Fi multicast is sent at a low rate without acknowledgements; with weak
   signal some datagrams are lost on either side, tunnel or not.
 - The original sender's IP address is not kept.
@@ -372,7 +407,7 @@ The node sees the gateway as the Bluetooth device "Mesh gateway".
   node (BLE image, env `esp32-s3-ble`, `tools/ble_sdkconfig.py`).
 - `main/index.html`: the web cards.
 - `tools/test_mesh_relay.py`: host test of the parser, validation, frame
-  format and duplicate window. Run it with `python tools/test_mesh_relay.py`
+  format, duplicate window and the TCP 4403 decision. Run it with `python tools/test_mesh_relay.py`
   (needs gcc).
 
 Build: `platformio run -e esp32-s3`, as for upstream. Version: `PROJECT_VER` in
@@ -389,7 +424,14 @@ węzły Meshtastic po Wi-Fi po obu stronach tunelu słyszą się nawzajem.
 
 - **Interfejs:** strona, po której są węzły. Uplink dla bramki podłączonej
   do domowego Wi-Fi, AP dla bramki z własną siecią.
-- **Bramki:** adresy tailnet (100.x) pozostałych bramek.
+- **Bramki:** adresy tailnet (100.x) pozostałych bramek, do 5 pól, po jednym
+  adresie. Zaznaczenie *Meshtastic app (TCP 4403)* przy polu pozwala tej
+  bramce i urządzeniom z ogłaszanych przez nią podsieci łączyć się aplikacją
+  przez tunel z węzłami tej bramki (proxy Bluetooth i węzły Wi-Fi za bramką).
+  Bez zaznaczenia zostaje tylko przekaźnik UDP. Przełącznik *Other Tailnet
+  devices* (domyślnie włączony) dotyczy pozostałych adresów tailnet. Sieć
+  lokalna (uplink i Wi-Fi bramki) ma dostęp zawsze. Od `3.1.0-mr13`;
+  ustawienia ze starszej wersji zachowują dotychczasowy dostęp.
 - **Grupy:** `224.0.0.69:4403, 239.0.0.69:4403`. Starsze i stockowe
   oprogramowanie używa 224, aktualne FW+ 239.
 - **Port tunelu:** 4430, taki sam na wszystkich bramkach.

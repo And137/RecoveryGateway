@@ -119,15 +119,19 @@ A PC with a second connection (wired Ethernet with another default gateway) need
 | --- | --- | --- |
 | Relay multicast between gateways | ☑ | ☑ |
 | Local interface | **Uplink (the network this gateway joins)** | **Gateway Wi-Fi (AP)** |
-| Peer gateways | `100.64.0.3` (A) | `100.64.0.2` (B) |
+| Peer gateways (first field) | `100.64.0.3` (A) ☑ Meshtastic app (TCP 4403) | `100.64.0.2` (B) ☑ Meshtastic app (TCP 4403) |
 | Groups | `224.0.0.69:4403, 239.0.0.69:4403` | `224.0.0.69:4403, 239.0.0.69:4403` |
 | Tunnel port | `4430` | `4430` |
 | Bridge groups on the same port | ☑ | ☑ |
 
 Notes:
 
-- With more gateways, list **all the others** on every gateway, up to 4. A datagram from a peer is not passed
-  on to other peers.
+- With more gateways, list **all the others** on every gateway, one per field, up to 5. A datagram from a
+  peer is not passed on to other peers.
+- The tick *Meshtastic app (TCP 4403)* lets that gateway's side use the app with this gateway's nodes
+  through the tunnel. Leave it off for a gateway that should only share the mesh traffic (UDP). Other
+  Tailnet devices, such as a phone with the Tailscale app, follow the *Other Tailnet devices* switch (from
+  mr13; see [MULTICAST-RELAY.md](MULTICAST-RELAY.md)).
 - Both groups are needed because stock Meshtastic and FW+ before Hydra build 38 use `224.0.0.69`, and
   current FW+ uses `239.0.0.69`.
 
@@ -207,7 +211,7 @@ Constraints in every combination:
   - Two gateways must not advertise the same subnet.
 - **One relay interface per gateway.** If a gateway has nodes both on its AP and on its uplink network,
   only the chosen side is relayed. Move those nodes to one side, or use one more gateway.
-- **Up to 4 peers per gateway**, so up to five gateways in a full mesh.
+- **Up to 5 peers per gateway**, so up to six gateways in a full mesh.
 - The Meshtastic app reaches the far side's nodes over TCP when the routes above are in place. A gateway's
   own web page is reachable from the far side only through its tailnet address.
 
@@ -322,15 +326,19 @@ PC z drugim połączeniem (kabel Ethernet z inną bramą domyślną) potrzebuje 
 | --- | --- | --- |
 | Relay multicast between gateways | ☑ | ☑ |
 | Local interface | **Uplink (the network this gateway joins)** | **Gateway Wi-Fi (AP)** |
-| Peer gateways | `100.64.0.3` (A) | `100.64.0.2` (B) |
+| Peer gateways (first field) | `100.64.0.3` (A) ☑ Meshtastic app (TCP 4403) | `100.64.0.2` (B) ☑ Meshtastic app (TCP 4403) |
 | Groups | `224.0.0.69:4403, 239.0.0.69:4403` | `224.0.0.69:4403, 239.0.0.69:4403` |
 | Tunnel port | `4430` | `4430` |
 | Bridge groups on the same port | ☑ | ☑ |
 
 Uwagi:
 
-- Przy większej liczbie bramek każda musi mieć na liście **wszystkie pozostałe**, maksymalnie 4. Pakiet
-  od innej bramki nie jest przekazywany dalej do kolejnych.
+- Przy większej liczbie bramek każda musi mieć na liście **wszystkie pozostałe**, po jednej w polu,
+  maksymalnie 5. Pakiet od innej bramki nie jest przekazywany dalej do kolejnych.
+- Zaznaczenie *Meshtastic app (TCP 4403)* pozwala stronie tej bramki łączyć się aplikacją przez tunel z
+  węzłami tej bramki. Zostaw je puste dla bramki, która ma tylko wymieniać ruch sieci mesh (UDP).
+  Pozostałe urządzenia tailnet, np. telefon z aplikacją Tailscale, zależą od przełącznika *Other Tailnet
+  devices* (od mr13; zob. [MULTICAST-RELAY.md](MULTICAST-RELAY.md)).
 - Obie grupy są potrzebne, bo stockowy Meshtastic i FW+ sprzed Hydra build 38 używają `224.0.0.69`, a
   aktualne FW+ `239.0.0.69`.
 
@@ -410,6 +418,6 @@ Ograniczenia w każdym układzie:
   - Dwie bramki nie mogą rozgłaszać tej samej podsieci.
 - **Jeden interfejs przekaźnika na bramkę.** Jeśli bramka ma węzły i w swoim AP, i w sieci uplinku,
   przekazywana jest tylko wybrana strona. Przenieś te węzły na jedną stronę albo dodaj kolejną bramkę.
-- **Do 4 innych bramek na liście**, czyli maksymalnie pięć bramek połączonych każda z każdą.
+- **Do 5 innych bramek na liście**, czyli maksymalnie sześć bramek połączonych każda z każdą.
 - Aplikacja Meshtastic łączy się przez TCP z węzłami po drugiej stronie, gdy są ustawione powyższe trasy.
   Panel bramki jest dostępny z drugiej strony tylko przez jej adres tailnet.

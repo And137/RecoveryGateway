@@ -835,6 +835,10 @@
       align-items: end;
     }
     .form-row > .btn { justify-self: start; margin-bottom: var(--sp-4); }
+    /* Multicast relay: one peer address per line with its TCP flag. */
+    .mrelay-peer { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-4); row-gap: var(--sp-1); margin-bottom: var(--sp-2); }
+    .mrelay-peer > .input { flex: 0 1 220px; min-width: 0; }
+    .mrelay-peer label:has(input:disabled) { opacity: .5; cursor: not-allowed; }
 
     /* Switches placed directly in a card body stack one per line. */
     .card-body > .feature-switch, details > .feature-switch, .switch-stack > .feature-switch {
@@ -2982,18 +2986,26 @@
             <div class="form-group"><label class="form-label" for="mrelay-iface">Local interface</label>
               <select class="input" id="mrelay-iface"><option value="uplink">Uplink (the network this gateway joins)</option><option value="ap">Gateway Wi-Fi (AP)</option></select>
               <span class="form-hint">Where the devices are. Only one: listening on both would relay the gateway's own networks to each other.</span></div>
-            <div class="form-group"><label class="form-label" for="mrelay-peers">Peer gateways</label><input class="input mono" id="mrelay-peers" placeholder="100.64.0.2, 100.64.0.3" autocomplete="off">
-              <span class="form-hint">Tailnet IPv4 addresses of the other gateways, up to 4. With the Bluetooth bridge for a Meshtastic node (BLE image) this may stay empty.</span></div>
             <div class="form-group"><label class="form-label" for="mrelay-groups">Groups</label><input class="input mono" id="mrelay-groups" placeholder="224.0.0.69:4403, 239.0.0.69:4403" autocomplete="off">
               <span class="form-hint">Multicast address and port, up to 4, comma-separated. Groups on the same port are bridged to each other. Meshtastic: <code>224.0.0.69:4403, 239.0.0.69:4403</code> (older and stock firmware use 224, current FW+ 239).</span></div>
             <div class="form-group"><label class="form-label" for="mrelay-port">Tunnel port</label><input class="input mono" id="mrelay-port" type="number" min="1" max="65535" placeholder="4430">
               <span class="form-hint">UDP port the gateways use between themselves; the same on all of them.</span></div>
           </div>
+          <div class="form-group" id="mrelay-peers"><span class="form-label">Peer gateways</span>
+            <div class="mrelay-peer"><input class="input mono" id="mrelay-peer-0" placeholder="100.64.0.2" autocomplete="off" aria-label="Peer gateway 1"><div class="check-group"><label><input type="checkbox" id="mrelay-tcp-0" aria-label="Peer gateway 1: Meshtastic app (TCP 4403)"> Meshtastic app (TCP 4403)</label></div></div>
+            <div class="mrelay-peer"><input class="input mono" id="mrelay-peer-1" autocomplete="off" aria-label="Peer gateway 2"><div class="check-group"><label><input type="checkbox" id="mrelay-tcp-1" aria-label="Peer gateway 2: Meshtastic app (TCP 4403)"> Meshtastic app (TCP 4403)</label></div></div>
+            <div class="mrelay-peer"><input class="input mono" id="mrelay-peer-2" autocomplete="off" aria-label="Peer gateway 3"><div class="check-group"><label><input type="checkbox" id="mrelay-tcp-2" aria-label="Peer gateway 3: Meshtastic app (TCP 4403)"> Meshtastic app (TCP 4403)</label></div></div>
+            <div class="mrelay-peer"><input class="input mono" id="mrelay-peer-3" autocomplete="off" aria-label="Peer gateway 4"><div class="check-group"><label><input type="checkbox" id="mrelay-tcp-3" aria-label="Peer gateway 4: Meshtastic app (TCP 4403)"> Meshtastic app (TCP 4403)</label></div></div>
+            <div class="mrelay-peer"><input class="input mono" id="mrelay-peer-4" autocomplete="off" aria-label="Peer gateway 5"><div class="check-group"><label><input type="checkbox" id="mrelay-tcp-4" aria-label="Peer gateway 5: Meshtastic app (TCP 4403)"> Meshtastic app (TCP 4403)</label></div></div>
+            <span class="form-hint">Tailnet IPv4 address of another gateway, one per field, up to 5. With the Bluetooth bridge for a Meshtastic node (BLE image) the list may stay empty. Ticked: that gateway and the devices in the subnets it advertises may also connect the Meshtastic app over TCP port 4403 to the nodes this gateway serves (the Bluetooth node and Wi-Fi nodes behind it). Unticked: the multicast relay only.</span></div>
+          <div class="check-group"><label><input type="checkbox" id="mrelay-tailnet-tcp"> Other Tailnet devices: Meshtastic app (TCP 4403)</label></div>
+          <span class="form-hint">Tailnet addresses that are not a peer above, for example a phone with the Tailscale app. The local network (uplink and gateway Wi-Fi) can always connect. The peer flags and this switch apply with the relay off too; the Tailnet policy still has to allow the connection.</span>
           <div class="check-group"><label><input type="checkbox" id="mrelay-bridge"> Bridge groups on the same port</label></div>
           <span class="form-hint">On: a datagram heard here is also sent to the other groups of its port on this side, so older and current Meshtastic nodes on the same network hear each other. Off: it goes only to the peer gateways. Datagrams from peers always go to every group of their port.</span>
           <div class="stat-row"><span class="stat-label">Sent to peers</span><span class="stat-value mono" id="mrelay-out">—</span></div>
           <div class="stat-row"><span class="stat-label">Received from peers</span><span class="stat-value mono" id="mrelay-in">—</span></div>
           <div class="stat-row"><span class="stat-label">Dropped</span><span class="stat-value mono" id="mrelay-drop">—</span></div>
+          <div class="stat-row"><span class="stat-label">App blocked (TCP 4403)</span><span class="stat-value mono" id="mrelay-tcp-blocked">—</span></div>
           <p class="form-hint" id="mrelay-status" role="status">Loading…</p>
         </div>
         <div class="form-footer">
@@ -3014,7 +3026,7 @@
           </div>
           <div class="check-group"><label><input type="checkbox" id="bleb-nopin"> The node uses no PIN</label></div>
           <div class="check-group"><label><input type="checkbox" id="bleb-proxy"> Meshtastic app through the gateway (TCP port 4403)</label></div>
-          <p class="form-hint">The app connects to the gateway's address as to a Wi-Fi node and reaches this node over Bluetooth. Needs FW+137 build 13710 or later. Works while no phone is connected to the node over Bluetooth; a phone that connects takes over. The port has no password: anyone who can reach the gateway on port 4403 can control the node. Off by default.</p>
+          <p class="form-hint">The app connects to the gateway's address as to a Wi-Fi node and reaches this node over Bluetooth. Needs FW+137 build 13710 or later. Works while no phone is connected to the node over Bluetooth; a phone that connects takes over. The port has no password: anyone who can reach the gateway on port 4403 can control the node. From the Tailnet only the peers ticked in the multicast relay card and, if allowed there, other Tailnet devices get through; the local network always does. Off by default.</p>
           <div class="stat-row"><span class="stat-label">Node</span><span class="stat-value mono" id="bleb-node">—</span></div>
           <div class="stat-row"><span class="stat-label">From the node</span><span class="stat-value mono" id="bleb-in">—</span></div>
           <div class="stat-row"><span class="stat-label">To the node</span><span class="stat-value mono" id="bleb-out">—</span></div>
@@ -7955,8 +7967,12 @@
     /* Multicast relay between gateways. */
     var mrelayUi = (function () {
       function el(id) { return document.getElementById(id); }
-      var poll = null;
+      var poll = null, PEERS = 5;
       function ago(s) { return s < 0 ? 'never' : s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
+      /* A TCP flag needs an address in its field. */
+      function peerFlags() {
+        for (var i = 0; i < PEERS; i++) { var empty = !el('mrelay-peer-' + i).value.trim(), box = el('mrelay-tcp-' + i); box.disabled = empty; if (empty) box.checked = false; }
+      }
       function load() {
         clearTimeout(poll);
         return apiFetch('/api/mesh-relay', {cache: 'no-store'}).then(function (r) {
@@ -7965,7 +7981,10 @@
           if (!d) { el('mrelay-card').hidden = true; if (window.subnav) subnav.refresh(); return; }
           if (el('mrelay-save').disabled) {
             el('mrelay-enabled').checked = d.enabled; el('mrelay-iface').value = d.interface; el('mrelay-bridge').checked = d.bridge_groups !== false;
-            el('mrelay-peers').value = d.peers; el('mrelay-groups').value = d.groups; el('mrelay-port').value = d.tunnel_port;
+            var peers = Array.isArray(d.peers) ? d.peers : String(d.peers || '').split(',').map(function (ip) { return {ip: ip.trim(), tcp: true}; });
+            for (var i = 0; i < PEERS; i++) { var p = peers[i] || {ip: '', tcp: false}; el('mrelay-peer-' + i).value = p.ip; el('mrelay-tcp-' + i).checked = !!p.ip && p.tcp; }
+            el('mrelay-tailnet-tcp').checked = d.tailnet_tcp !== false; peerFlags();
+            el('mrelay-groups').value = d.groups; el('mrelay-port').value = d.tunnel_port;
           }
           var relaying = d.enabled && /^Relaying/.test(d.status), b = el('mrelay-badge');
           b.textContent = !d.enabled ? 'Off' : relaying ? 'Relaying' : 'Waiting';
@@ -7974,15 +7993,22 @@
           el('mrelay-in').textContent = d.from_peers + ' · last ' + ago(d.last_peer_ago_s);
           el('mrelay-drop').textContent = 'duplicate ' + d.dropped_duplicate + ', unknown peer ' + d.dropped_unknown_peer +
             ', unknown group ' + d.dropped_unknown_group + ', other source ' + d.dropped_source + ', send errors ' + d.send_errors;
+          el('mrelay-tcp-blocked').textContent = !d.tcp_blocked ? 'none' : d.tcp_blocked + ' · last from ' + d.tcp_blocked_from + ', ' + ago(d.tcp_blocked_ago_s);
           el('mrelay-status').textContent = d.enabled ? d.status + '.' : 'Off.';
           if (d.enabled && onPage('network')) poll = setTimeout(load, 5000);
         }).catch(function (e) { el('mrelay-status').textContent = 'Unavailable: ' + e.message; });
       }
-      ['mrelay-enabled', 'mrelay-iface', 'mrelay-bridge'].forEach(function (id) { el(id).addEventListener('change', function () { el('mrelay-save').disabled = false; }); });
-      ['mrelay-peers', 'mrelay-groups', 'mrelay-port'].forEach(function (id) { el(id).addEventListener('input', function () { el('mrelay-save').disabled = false; }); });
+      ['mrelay-enabled', 'mrelay-iface', 'mrelay-bridge', 'mrelay-tailnet-tcp'].forEach(function (id) { el(id).addEventListener('change', function () { el('mrelay-save').disabled = false; }); });
+      ['mrelay-groups', 'mrelay-port'].forEach(function (id) { el(id).addEventListener('input', function () { el('mrelay-save').disabled = false; }); });
+      for (var i = 0; i < PEERS; i++) {
+        el('mrelay-peer-' + i).addEventListener('input', function () { peerFlags(); el('mrelay-save').disabled = false; });
+        el('mrelay-tcp-' + i).addEventListener('change', function () { el('mrelay-save').disabled = false; });
+      }
       el('mrelay-save').addEventListener('click', async function () {
         var btn = this; btn.disabled = true;
-        var body = {enabled: el('mrelay-enabled').checked, interface: el('mrelay-iface').value, peers: el('mrelay-peers').value.trim(),
+        var peers = [];
+        for (var i = 0; i < PEERS; i++) peers.push({ip: el('mrelay-peer-' + i).value.trim(), tcp: el('mrelay-tcp-' + i).checked});
+        var body = {enabled: el('mrelay-enabled').checked, interface: el('mrelay-iface').value, peers: peers, tailnet_tcp: el('mrelay-tailnet-tcp').checked,
                     groups: el('mrelay-groups').value.trim(), tunnel_port: Number(el('mrelay-port').value), bridge_groups: el('mrelay-bridge').checked};
         try {
           var r = await apiFetch('/api/mesh-relay', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});

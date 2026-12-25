@@ -14,6 +14,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   Internet → Multicast relay, `/api/mesh-relay`. See
   [docs/MULTICAST-RELAY.md](docs/MULTICAST-RELAY.md).
 - "Bridge groups on the same port" switch for the relay (mr2).
+- Relay peers in five separate fields, each with a "Meshtastic app (TCP 4403)"
+  flag, and an "Other Tailnet devices" switch (default on): who may open TCP
+  4403 through the tunnel, to the BLE bridge's proxy and to nodes behind the
+  gateway; the local network is never filtered. Settings from mr12 keep their
+  access (mr13).
 - Online updates come from And137/RecoveryGateway first; version `3.1.0-mr2`,
   where `-mr<N>` sorts above the same upstream version (mr2).
 - Experimental ESP32-P4 image for the Waveshare ESP32-P4-Nano (mr6, untested

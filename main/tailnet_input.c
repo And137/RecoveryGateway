@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-only */
 #include "tailnet_forward.h"
 #include "tailnet_reassembly.h"
+#include "mesh_relay.h"
 #include "netif_hooks.h"
 #include "perf_hooks.h"
 #include <string.h>
@@ -82,6 +83,9 @@ err_t __wrap_ip4_input(struct pbuf *packet, struct netif *input)
     if(!packet)return ERR_OK;
     PH_BEGIN(t_allow);
     bool allowed = tailnet_forward_allow_ipv4_packet(packet, input);
+    /* And137 fork: TCP 4403 (Meshtastic app) from the tunnel, per relay peer;
+     * covers the BLE bridge's proxy and nodes behind the gateway alike. */
+    if (allowed) allowed = mesh_relay_tunnel_input_allowed(packet, input);
     PH_END(PH_ALLOW, t_allow, length);
     if (!allowed) {
         pbuf_free(packet);

@@ -19,6 +19,7 @@ void mesh_relay_default_config(mesh_relay_config_t *c)
     c->iface = MESH_RELAY_IF_UPLINK;
     c->tunnel_port = MESH_RELAY_DEFAULT_TUNNEL_PORT;
     c->bridge = 1;
+    c->tailnet_tcp = 1;   /* as before the per-peer flags: the whole Tailnet */
     /* Meshtastic: older/stock firmware and current FW+, one family. */
     c->groups[0].group = MESH_RELAY_LEGACY_GROUP;
     c->groups[0].port = MESH_RELAY_DEFAULT_PORT;
@@ -46,11 +47,12 @@ static bool group_ok(uint32_t ip)
 bool mesh_relay_config_valid(const mesh_relay_config_t *c, char *why, size_t cap)
 {
     if (!c) {why_set(why, cap, "missing settings"); return false;}
-    if (c->enabled > 1 || c->iface > MESH_RELAY_IF_AP || c->bridge > 1) {why_set(why, cap, "invalid mode"); return false;}
+    if (c->enabled > 1 || c->iface > MESH_RELAY_IF_AP || c->bridge > 1 || c->tailnet_tcp > 1) {why_set(why, cap, "invalid mode"); return false;}
     for (size_t i = 0; i < sizeof c->reserved; i++) if (c->reserved[i]) {why_set(why, cap, "invalid mode"); return false;}
     if (!c->tunnel_port) {why_set(why, cap, "tunnel port must be 1-65535"); return false;}
     int peers = 0, groups = 0;
     for (int i = 0; i < MESH_RELAY_MAX_PEERS; i++) {
+        if (c->peer_tcp[i] > 1 || (c->peer_tcp[i] && !c->peers[i])) {why_set(why, cap, "TCP access without a peer"); return false;}
         if (!c->peers[i]) continue;
         if (!unicast_ok(c->peers[i])) {why_set(why, cap, "peer must be a unicast IPv4 address"); return false;}
         for (int j = 0; j < i; j++) if (c->peers[j] == c->peers[i]) {why_set(why, cap, "peer listed twice"); return false;}
@@ -103,7 +105,7 @@ bool mesh_relay_parse_peers(const char *text, uint32_t out[MESH_RELAY_MAX_PEERS]
     const char *p = text ? skip_space(text) : "";
     while (*p) {
         uint32_t ip;
-        if (n == MESH_RELAY_MAX_PEERS) {why_set(why, cap, "at most 4 peers"); return false;}
+        if (n == MESH_RELAY_MAX_PEERS) {why_set(why, cap, "at most 5 peers"); return false;}
         const char *end = parse_ipv4(p, &ip);
         if (!end || !unicast_ok(ip)) {why_set(why, cap, "peer must be a unicast IPv4 address such as 100.64.0.2"); return false;}
         for (int j = 0; j < n; j++) if (peers[j] == ip) {why_set(why, cap, "peer listed twice"); return false;}
@@ -113,6 +115,18 @@ bool mesh_relay_parse_peers(const char *text, uint32_t out[MESH_RELAY_MAX_PEERS]
         else if (*p) {why_set(why, cap, "separate peers with commas"); return false;}
     }
     memcpy(out, peers, sizeof peers);
+    return true;
+}
+
+bool mesh_relay_parse_peer(const char *text, uint32_t *out, char *why, size_t cap)
+{
+    const char *p = text ? skip_space(text) : "";
+    uint32_t ip = 0;
+    if (*p) {
+        const char *end = parse_ipv4(p, &ip);
+        if (!end || !unicast_ok(ip) || *skip_space(end)) {why_set(why, cap, "peer must be a unicast IPv4 address such as 100.64.0.2"); return false;}
+    }
+    *out = ip;
     return true;
 }
 
@@ -236,6 +250,48 @@ int mesh_relay_port_owner(const mesh_relay_config_t *c, uint16_t port)
         if (c->groups[i].port == port) return i;
     return -1;
 }
+
+void mesh_relay_tcp_acl_from_config(const mesh_relay_config_t *c, mesh_relay_tcp_acl_t *a)
+{
+    memset(a, 0, sizeof *a);
+    memcpy(a->peers, c->peers, sizeof a->peers);
+    for (int i = 0; i < MESH_RELAY_MAX_PEERS; i++) a->tcp[i] = c->peers[i] && c->peer_tcp[i];
+    a->tailnet_tcp = c->tailnet_tcp;
+}
+
+bool mesh_relay_tcp_acl_open(const mesh_relay_tcp_acl_t *a)
+{
+    if (!a->tailnet_tcp) return false;
+    for (int i = 0; i < MESH_RELAY_MAX_PEERS; i++) if (a->peers[i] && !a->tcp[i]) return false;
+    return true;
+}
+
+static uint32_t host_order(uint32_t ip_nbo)
+{
+    return (uint32_t)octet(ip_nbo, 0) << 24 | (uint32_t)octet(ip_nbo, 1) << 16 | (uint32_t)octet(ip_nbo, 2) << 8 | octet(ip_nbo, 3);
+}
+
+bool mesh_relay_tcp_acl_allows(const mesh_relay_tcp_acl_t *a, uint32_t src, bool src_is_node)
+{
+    if (!src) return a->tailnet_tcp;
+    for (int i = 0; i < MESH_RELAY_MAX_PEERS; i++) if (a->peers[i] == src) return a->tcp[i];
+    /* Another device's own address: WireGuard took it from that device, not
+     * from a peer whose subnet happens to hold it. */
+    if (src_is_node) return a->tailnet_tcp;
+    uint32_t h = host_order(src);
+    int best = -1, best_len = 0;
+    for (int i = 0; i < MESH_RELAY_MAX_PEERS; i++) {
+        if (!a->peers[i]) continue;
+        int n = a->route_count[i] < MESH_RELAY_PEER_ROUTES ? a->route_count[i] : MESH_RELAY_PEER_ROUTES;
+        for (int r = 0; r < n; r++) {
+            int len = a->routes[i][r].prefix_len;
+            if (len < 1 || len > 32) continue;   /* 0.0.0.0/0 (exit node) owns nothing here */
+            uint32_t mask = len == 32 ? 0xffffffffu : ~(0xffffffffu >> len);
+            if ((h & mask) == (a->routes[i][r].network & mask) && len > best_len) {best = i; best_len = len;}
+        }
+    }
+    return best >= 0 ? a->tcp[best] : a->tailnet_tcp;
+}
 /* --- mesh relay core (end) --- */
 
 #ifdef ESP_PLATFORM
@@ -256,21 +312,37 @@ int mesh_relay_port_owner(const mesh_relay_config_t *c, uint16_t port)
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "lwip/pbuf.h"
+#include "lwip/netif.h"
 #include "lwip/sockets.h"
+#include "microlink.h"
+#include "tailscale_config.h"
 #include "nvs.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 
 static const char *TAG = "mesh_relay";
 #define CFG_MAGIC 0x4d524c31u   /* MRL1 */
+#define CFG_VERSION 3
+#define OLD_PEERS 4             /* records 1 and 2 */
 typedef struct {uint32_t magic, version; mesh_relay_config_t config; uint32_t checksum;} cfg_record_t;
 typedef struct {
     uint8_t enabled, iface;
     uint16_t tunnel_port;
-    uint32_t peers[MESH_RELAY_MAX_PEERS];
+    uint32_t peers[OLD_PEERS];
     mesh_relay_group_t groups[MESH_RELAY_MAX_GROUPS];
 } cfg_v1_t;
 typedef struct {uint32_t magic, version; cfg_v1_t config; uint32_t checksum;} cfg_record_v1_t;
+typedef struct {
+    uint8_t enabled, iface;
+    uint16_t tunnel_port;
+    uint32_t peers[OLD_PEERS];
+    mesh_relay_group_t groups[MESH_RELAY_MAX_GROUPS];
+    uint8_t bridge, reserved[3];
+} cfg_v2_t;
+typedef struct {uint32_t magic, version; cfg_v2_t config; uint32_t checksum;} cfg_record_v2_t;
+_Static_assert(sizeof(cfg_record_v1_t) != sizeof(cfg_record_v2_t) && sizeof(cfg_record_v2_t) != sizeof(cfg_record_t) &&
+               sizeof(cfg_record_v1_t) != sizeof(cfg_record_t), "record versions are told apart by size");
 
 static mesh_relay_config_t s_cfg;
 static SemaphoreHandle_t s_lock;
@@ -315,6 +387,7 @@ static uint32_t now_ms(void) {return (uint32_t)(esp_timer_get_time() / 1000);}
 static uint32_t now_s(void) {return (uint32_t)(esp_timer_get_time() / 1000000);}
 static uint32_t checksum(const cfg_record_t *r) {return esp_rom_crc32_le(0, (const uint8_t *)r, offsetof(cfg_record_t, checksum));}
 static uint32_t checksum_v1(const cfg_record_v1_t *r) {return esp_rom_crc32_le(0, (const uint8_t *)r, offsetof(cfg_record_v1_t, checksum));}
+static uint32_t checksum_v2(const cfg_record_v2_t *r) {return esp_rom_crc32_le(0, (const uint8_t *)r, offsetof(cfg_record_v2_t, checksum));}
 
 static void set_status(const char *fmt, const char *arg)
 {
@@ -323,36 +396,45 @@ static void set_status(const char *fmt, const char *arg)
     xSemaphoreGive(s_lock);
 }
 
+/* Records 1 and 2 had four peers and no TCP flags: every peer, like the
+ * rest of the Tailnet, could use TCP 4403, and keeps it. */
+static void migrate(mesh_relay_config_t *m, uint8_t enabled, uint8_t iface, uint16_t tunnel_port,
+                    const uint32_t peers[OLD_PEERS], const mesh_relay_group_t groups[MESH_RELAY_MAX_GROUPS], uint8_t bridge)
+{
+    mesh_relay_default_config(m);
+    m->enabled = enabled; m->iface = iface; m->tunnel_port = tunnel_port; m->bridge = bridge;
+    for (int i = 0; i < OLD_PEERS; i++) {m->peers[i] = peers[i]; m->peer_tcp[i] = peers[i] != 0;}
+    memcpy(m->groups, groups, sizeof m->groups);
+}
+
 static void load(mesh_relay_config_t *c)
 {
     mesh_relay_default_config(c);
     nvs_handle_t h;
     if (nvs_open("tsr", NVS_READONLY, &h) != ESP_OK) return;
-    cfg_record_t r;
+    union {cfg_record_t v3; cfg_record_v2_t v2; cfg_record_v1_t v1;} r;
     size_t n = sizeof r;
     /* Fail closed: a damaged record means the defaults (off). */
     esp_err_t err = nvs_get_blob(h, "mrelay_cfg", &r, &n);
-    if (err == ESP_OK && n == sizeof r && r.magic == CFG_MAGIC && r.version == 2 &&
-        r.checksum == checksum(&r) && mesh_relay_config_valid(&r.config, NULL, 0)) *c = r.config;
-    else if (err == ESP_OK && n == sizeof(cfg_record_v1_t)) {
-        /* First build: same fields without the bridge byte; it always bridged. */
-        cfg_record_v1_t old;
-        memcpy(&old, &r, sizeof old);
-        mesh_relay_config_t m;
-        mesh_relay_default_config(&m);
-        m.enabled = old.config.enabled; m.iface = old.config.iface; m.tunnel_port = old.config.tunnel_port;
-        memcpy(m.peers, old.config.peers, sizeof m.peers);
-        memcpy(m.groups, old.config.groups, sizeof m.groups);
-        m.bridge = 1;
-        if (old.magic == CFG_MAGIC && old.version == 1 && old.checksum == checksum_v1(&old) &&
-            mesh_relay_config_valid(&m, NULL, 0)) *c = m;
+    mesh_relay_config_t m;
+    if (err == ESP_OK && n == sizeof r.v3 && r.v3.magic == CFG_MAGIC && r.v3.version == CFG_VERSION &&
+        r.v3.checksum == checksum(&r.v3) && mesh_relay_config_valid(&r.v3.config, NULL, 0)) *c = r.v3.config;
+    else if (err == ESP_OK && n == sizeof r.v2 && r.v2.magic == CFG_MAGIC && r.v2.version == 2 && r.v2.checksum == checksum_v2(&r.v2)) {
+        const cfg_v2_t *o = &r.v2.config;
+        migrate(&m, o->enabled, o->iface, o->tunnel_port, o->peers, o->groups, o->bridge);
+        if (!o->reserved[0] && !o->reserved[1] && !o->reserved[2] && mesh_relay_config_valid(&m, NULL, 0)) *c = m;
+    } else if (err == ESP_OK && n == sizeof r.v1 && r.v1.magic == CFG_MAGIC && r.v1.version == 1 && r.v1.checksum == checksum_v1(&r.v1)) {
+        /* First build: no bridge byte; it always bridged. */
+        const cfg_v1_t *o = &r.v1.config;
+        migrate(&m, o->enabled, o->iface, o->tunnel_port, o->peers, o->groups, 1);
+        if (mesh_relay_config_valid(&m, NULL, 0)) *c = m;
     }
     nvs_close(h);
 }
 
 static esp_err_t save(const mesh_relay_config_t *c)
 {
-    cfg_record_t r = {.magic = CFG_MAGIC, .version = 2, .config = *c};
+    cfg_record_t r = {.magic = CFG_MAGIC, .version = CFG_VERSION, .config = *c};
     r.checksum = checksum(&r);
     nvs_handle_t h;
     esp_err_t err = nvs_open("tsr", NVS_READWRITE, &h);
@@ -629,9 +711,106 @@ static void worker(void *arg)
 
 /* Caller holds no lock. Starts the task when enabled and not running; a
  * running task picks up the new generation itself and exits when off. */
+/* TCP 4403 from the tunnel (mesh_relay.h). The TCP/IP core reads s_acl under
+ * s_acl_mux; while s_acl_open nothing is filtered and no task runs. */
+static portMUX_TYPE s_acl_mux = portMUX_INITIALIZER_UNLOCKED;
+static mesh_relay_tcp_acl_t s_acl;
+static atomic_bool s_acl_open = true;
+static SemaphoreHandle_t s_acl_build_lock;
+static StaticSemaphore_t s_acl_build_storage;
+static TaskHandle_t s_acl_task;
+static atomic_uint s_tcp_blocked, s_tcp_blocked_ip, s_tcp_blocked_s;
+
+/* Rebuilds the filter from the settings. with_routes asks microlink for the
+ * subnets the listed peers advertise; otherwise (or without the Tailscale
+ * lease) a peer keeps the subnets last seen for its address. Task context
+ * only, never the TCP/IP core. */
+static void acl_update(bool with_routes)
+{
+    static mesh_relay_tcp_acl_t next;        /* under s_acl_build_lock */
+    static microlink_peer_info_t info;
+    xSemaphoreTake(s_acl_build_lock, portMAX_DELAY);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    mesh_relay_tcp_acl_from_config(&s_cfg, &next);
+    xSemaphoreGive(s_lock);
+    bool fresh = false;
+    if (with_routes && !mesh_relay_tcp_acl_open(&next) && tailscale_lifecycle_try_acquire()) {
+        microlink_t *ml = tailscale_get_microlink();
+        int count = ml ? microlink_get_peer_count(ml) : 0;
+        for (int i = 0; i < count; i++) {
+            if (microlink_get_peer_info(ml, i, &info) != ESP_OK || !info.vpn_ip) continue;
+            uint32_t ip = lwip_htonl(info.vpn_ip);
+            int n = info.subnet_route_count < MESH_RELAY_PEER_ROUTES ? info.subnet_route_count : MESH_RELAY_PEER_ROUTES;
+            for (int j = 0; j < MESH_RELAY_MAX_PEERS; j++) {
+                if (next.peers[j] != ip) continue;
+                for (int r = 0; r < n; r++)
+                    next.routes[j][r] = (mesh_relay_route_t){.network = info.subnet_routes[r].network,
+                                                             .prefix_len = info.subnet_routes[r].prefix_len};
+                next.route_count[j] = (uint8_t)n;
+            }
+        }
+        tailscale_lifecycle_release();
+        fresh = true;
+    }
+    portENTER_CRITICAL(&s_acl_mux);
+    for (int j = 0; !fresh && j < MESH_RELAY_MAX_PEERS; j++)
+        for (int k = 0; next.peers[j] && k < MESH_RELAY_MAX_PEERS; k++)
+            if (s_acl.peers[k] == next.peers[j]) {
+                memcpy(next.routes[j], s_acl.routes[k], sizeof next.routes[j]);
+                next.route_count[j] = s_acl.route_count[k];
+            }
+    s_acl = next;
+    portEXIT_CRITICAL(&s_acl_mux);
+    atomic_store(&s_acl_open, mesh_relay_tcp_acl_open(&next));
+    xSemaphoreGive(s_acl_build_lock);
+}
+
+/* Follows the peers' advertised subnets; started the first time a setting
+ * restricts TCP 4403. */
+static void acl_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        acl_update(true);
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10000));
+    }
+}
+
+bool mesh_relay_tunnel_input_allowed(struct pbuf *p, struct netif *input)
+{
+    if (atomic_load(&s_acl_open) || !p || !input || input->name[0] != 'w' || input->name[1] != 'g') return true;
+    uint8_t ip[20], tcp[14];
+    if (pbuf_copy_partial(p, ip, sizeof ip, 0) != sizeof ip || (ip[0] >> 4) != 4 || ip[9] != 6) return true;
+    if (((ip[6] & 0x1f) << 8 | ip[7]) != 0) return true;   /* a later fragment: the first one carries the ports */
+    unsigned hlen = (ip[0] & 15) * 4u;
+    u16_t got = hlen >= 20 ? pbuf_copy_partial(p, tcp, sizeof tcp, (u16_t)hlen) : 0;
+    if (got < 4 || ((unsigned)tcp[2] << 8 | tcp[3]) != MESH_RELAY_APP_PORT) return true;   /* lwIP drops a cut header */
+    uint32_t src;
+    memcpy(&src, ip + 12, sizeof src);
+    bool node = microlink_wg_has_peer_ip(input, src);
+    portENTER_CRITICAL(&s_acl_mux);
+    bool ok = mesh_relay_tcp_acl_allows(&s_acl, src, node);
+    portEXIT_CRITICAL(&s_acl_mux);
+    if (!ok && got >= 14 && (tcp[13] & 0x12) == 0x02) {   /* SYN without ACK: a connection attempt */
+        uint32_t t = now_s();
+        atomic_fetch_add(&s_tcp_blocked, 1);
+        atomic_store(&s_tcp_blocked_ip, src);
+        atomic_store(&s_tcp_blocked_s, t ? t : 1);
+    }
+    return ok;
+}
+
 static void apply(void)
 {
     atomic_fetch_add(&s_generation, 1);
+    acl_update(false);
+    if (!atomic_load(&s_acl_open)) {
+        if (s_acl_task) xTaskNotifyGive(s_acl_task);
+        else if (xTaskCreateWithCaps(acl_task, "mrelay_acl", 3072, NULL, 3, &s_acl_task, MALLOC_CAP_SPIRAM) != pdPASS) {
+            s_acl_task = NULL;   /* the filter still works by address; a listed peer's subnets count as other Tailnet devices */
+            ESP_LOGW(TAG, "TCP %d filter: subnet task not started", MESH_RELAY_APP_PORT);
+        }
+    }
     xSemaphoreTake(s_lock, portMAX_DELAY);
     bool start = s_cfg.enabled && !atomic_load(&s_running);
     if (start) atomic_store(&s_running, true);
@@ -647,6 +826,7 @@ static void apply(void)
 void mesh_relay_init(void)
 {
     if (!s_lock) s_lock = xSemaphoreCreateMutexStatic(&s_lock_storage);
+    if (!s_acl_build_lock) s_acl_build_lock = xSemaphoreCreateMutexStatic(&s_acl_build_storage);
     load(&s_cfg);
     apply();
 }
@@ -663,8 +843,28 @@ static esp_err_t get_relay(httpd_req_t *req)
     cJSON_AddBoolToObject(root, "enabled", c.enabled);
     cJSON_AddBoolToObject(root, "bridge_groups", c.bridge);
     cJSON_AddStringToObject(root, "interface", c.iface == MESH_RELAY_IF_AP ? "ap" : "uplink");
-    mesh_relay_format_peers(c.peers, text, sizeof text);
-    cJSON_AddStringToObject(root, "peers", text);
+    /* One entry per peer field, empty ones included: {"ip": "100.64.0.2", "tcp": true}. */
+    cJSON *list = cJSON_AddArrayToObject(root, "peers");
+    for (int i = 0; list && i < MESH_RELAY_MAX_PEERS; i++) {
+        cJSON *peer = cJSON_CreateObject();
+        if (!peer) break;
+        char ip[16] = "";
+        if (c.peers[i]) {struct in_addr a = {.s_addr = c.peers[i]}; inet_ntoa_r(a, ip, sizeof ip);}
+        cJSON_AddStringToObject(peer, "ip", ip);
+        cJSON_AddBoolToObject(peer, "tcp", c.peer_tcp[i]);
+        cJSON_AddItemToArray(list, peer);
+    }
+    cJSON_AddBoolToObject(root, "tailnet_tcp", c.tailnet_tcp);
+    cJSON_AddNumberToObject(root, "app_port", MESH_RELAY_APP_PORT);
+    uint32_t blocked_s = atomic_load(&s_tcp_blocked_s);
+    cJSON_AddNumberToObject(root, "tcp_blocked", atomic_load(&s_tcp_blocked));
+    if (blocked_s) {
+        char ip[16];
+        struct in_addr a = {.s_addr = atomic_load(&s_tcp_blocked_ip)};
+        inet_ntoa_r(a, ip, sizeof ip);
+        cJSON_AddStringToObject(root, "tcp_blocked_from", ip);
+    }
+    cJSON_AddNumberToObject(root, "tcp_blocked_ago_s", blocked_s ? (double)(now_s() - blocked_s) : -1);
     mesh_relay_format_groups(c.groups, text, sizeof text);
     cJSON_AddStringToObject(root, "groups", text);
     cJSON_AddNumberToObject(root, "tunnel_port", c.tunnel_port);
@@ -696,7 +896,7 @@ static esp_err_t get_relay(httpd_req_t *req)
 static esp_err_t post_relay(httpd_req_t *req)
 {
     if (web_ui_require_auth(req) != ESP_OK) return ESP_FAIL;
-    char body[512];
+    char body[1024];
     int total = req->content_len, received = 0;
     bool ok = total > 0 && total < (int)sizeof body;
     while (ok && received < total) {int n = httpd_req_recv(req, body + received, total - received); if (n <= 0) ok = false; else received += n;}
@@ -713,7 +913,8 @@ static esp_err_t post_relay(httpd_req_t *req)
     const cJSON *groups = cJSON_GetObjectItemCaseSensitive(root, "groups");
     const cJSON *port = cJSON_GetObjectItemCaseSensitive(root, "tunnel_port");
     const cJSON *bridge = cJSON_GetObjectItemCaseSensitive(root, "bridge_groups");   /* optional: absent keeps it */
-    ok = cJSON_IsObject(root) && cJSON_IsBool(enabled) && cJSON_IsString(iface) && cJSON_IsString(peers) &&
+    const cJSON *tailnet_tcp = cJSON_GetObjectItemCaseSensitive(root, "tailnet_tcp");   /* optional: absent keeps it */
+    ok = cJSON_IsObject(root) && cJSON_IsBool(enabled) && cJSON_IsString(iface) && (cJSON_IsString(peers) || cJSON_IsArray(peers)) &&
          cJSON_IsString(groups) && cJSON_IsNumber(port);
     if (ok) {
         next.enabled = cJSON_IsTrue(enabled);
@@ -728,7 +929,39 @@ static esp_err_t post_relay(httpd_req_t *req)
     if (ok && bridge && !cJSON_IsBool(bridge)) {ok = false; snprintf(why, sizeof why, "bridge_groups must be true or false");}
     if (ok) next.tunnel_port = (uint16_t)port->valueint;
     if (ok && bridge) next.bridge = cJSON_IsTrue(bridge);
-    if (ok) ok = mesh_relay_parse_peers(peers->valuestring, next.peers, why, sizeof why);
+    if (ok && tailnet_tcp && !cJSON_IsBool(tailnet_tcp)) {ok = false; snprintf(why, sizeof why, "tailnet_tcp must be true or false");}
+    if (ok && tailnet_tcp) next.tailnet_tcp = cJSON_IsTrue(tailnet_tcp);
+    if (ok && cJSON_IsArray(peers)) {
+        /* [{"ip": "100.64.0.2", "tcp": true}, ...]: one entry per field, "" for an empty one. */
+        if (cJSON_GetArraySize(peers) > MESH_RELAY_MAX_PEERS) {ok = false; snprintf(why, sizeof why, "at most %d peers", MESH_RELAY_MAX_PEERS);}
+        memset(next.peers, 0, sizeof next.peers);
+        memset(next.peer_tcp, 0, sizeof next.peer_tcp);
+        int i = 0;
+        const cJSON *entry;
+        cJSON_ArrayForEach(entry, peers) {
+            if (!ok) break;
+            const cJSON *ip = cJSON_GetObjectItemCaseSensitive(entry, "ip");
+            const cJSON *tcp = cJSON_GetObjectItemCaseSensitive(entry, "tcp");
+            if (!cJSON_IsObject(entry) || !cJSON_IsString(ip) || (tcp && !cJSON_IsBool(tcp))) {
+                ok = false;
+                snprintf(why, sizeof why, "each peer needs \"ip\" and an optional \"tcp\" true or false");
+                break;
+            }
+            ok = mesh_relay_parse_peer(ip->valuestring, &next.peers[i], why, sizeof why);
+            next.peer_tcp[i] = ok && next.peers[i] && cJSON_IsTrue(tcp);
+            i++;
+        }
+    } else if (ok) {
+        /* Older form, "100.64.0.2, 100.64.0.3": a peer already listed keeps its
+         * TCP flag, a new one gets the relay only. */
+        mesh_relay_config_t old = next;
+        ok = mesh_relay_parse_peers(peers->valuestring, next.peers, why, sizeof why);
+        for (int i = 0; ok && i < MESH_RELAY_MAX_PEERS; i++) {
+            next.peer_tcp[i] = 0;
+            for (int j = 0; next.peers[i] && j < MESH_RELAY_MAX_PEERS; j++)
+                if (old.peers[j] == next.peers[i]) next.peer_tcp[i] = old.peer_tcp[j];
+        }
+    }
     if (ok) ok = mesh_relay_parse_groups(groups->valuestring, next.groups, why, sizeof why);
     cJSON_Delete(root);
     if (ok) ok = mesh_relay_config_valid(&next, why, sizeof why);
